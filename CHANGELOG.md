@@ -8,6 +8,10 @@ where version numbers are used.
 
 ## [Unreleased]
 
+### Added
+
+- **Optional `TIMEZONE_POSIX` for automatic daylight saving time** ([`lib/wifiModule/wifiModule.cpp`](lib/wifiModule/wifiModule.cpp), [`src/config-example.h`](src/config-example.h)): `GMT_OFFSET` plus `DAYLIGHT_OFFSET` is a fixed offset all year, so a gateway configured for summer time showed (and, with `AUTO_SYNC_PANEL_CLOCK`, wrote to the panel) a clock one hour ahead after the autumn change. Defining `TIMEZONE_POSIX` (for example `"CET-1CEST,M3.5.0,M10.5.0/3"`) uses `configTzTime()` so the change happens automatically. Without it, behavior is unchanged.
+
 ## [2.29.0] - 2026-11-19
 
 ### Added
