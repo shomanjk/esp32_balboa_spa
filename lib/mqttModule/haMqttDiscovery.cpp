@@ -460,7 +460,7 @@ namespace
     char uniqueId[64];
     snprintf(uniqueId, sizeof(uniqueId), "%s_%s", macSlugStr, "spa_controls");
 
-    StaticJsonDocument<1536> doc;
+    DynamicJsonDocument doc(2048); // heap; was 1536, too tight once action_* was added
     JsonObject root = doc.to<JsonObject>();
     root["name"] = "Spa controls";
     root["unique_id"] = uniqueId;
@@ -474,6 +474,9 @@ namespace
     JsonArray modes = root.createNestedArray("modes");
     modes.add("heat");
     modes.add("off");
+    // hvac_action: without it, HA's history graph shades the whole time the mode is "heat" as heating.
+    root["action_topic"] = stateTopic("status", "heatingState");
+    root["action_template"] = "{{ 'heating' if value.startswith('Heating') else 'idle' }}";
     root["preset_mode_state_topic"] = stateTopic("status", "tempRange");
     root["preset_mode_command_topic"] = commandTopic("preset");
     JsonArray presets = root.createNestedArray("preset_modes");

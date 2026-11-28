@@ -8,6 +8,10 @@ where version numbers are used.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Home Assistant climate history shaded as heating all the time** ([`lib/mqttModule/haMqttDiscovery.cpp`](lib/mqttModule/haMqttDiscovery.cpp)): the climate discovery had no `action_topic`, so the entity never reported `hvac_action`, and HA's history graph fell back to shading every period in `heat` mode (Ready, almost always) as heating. Discovery now maps the existing `status/heatingState` topic to `hvac_action` (`heating` when the state starts with `Heating`, otherwise `idle`), so the graph shades only while the heater actually runs. The climate discovery document moves to a 2048-byte heap `DynamicJsonDocument` (was a 1536-byte `StaticJsonDocument`, which left almost no room for the two new keys). Older history is not redrawn.
+
 ## [2.29.0] - 2026-11-19
 
 ### Added
