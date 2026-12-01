@@ -16,7 +16,7 @@ where version numbers are used.
 
 ### Version bump
 
-- Firmware **`VERSION`** is **`2.30.1`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Patch bump: S3 chip temperature badge. Not tagged or released.
+- Firmware **`VERSION`** is **`2.30.1`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Patch bump: S3 chip temperature badge. Tagged and released as [v2.30.1](https://github.com/shomanjk/esp32_balboa_spa/releases/tag/v2.30.1), which also ships 2.29.1 – 2.30.0.
 
 ## [2.30.0] - 2026-11-30
 
@@ -26,7 +26,7 @@ where version numbers are used.
 
 ### Version bump
 
-- Firmware **`VERSION`** is **`2.30.0`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Minor bump: new optional `TIMEZONE_POSIX` config setting. Not tagged or released.
+- Firmware **`VERSION`** is **`2.30.0`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Minor bump: new optional `TIMEZONE_POSIX` config setting. Not tagged separately; released in [v2.30.1](https://github.com/shomanjk/esp32_balboa_spa/releases/tag/v2.30.1).
 
 ## [2.29.4] - 2026-11-30
 
@@ -37,7 +37,7 @@ where version numbers are used.
 
 ### Version bump
 
-- Firmware **`VERSION`** is **`2.29.4`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Patch bump: HA blower/mister discovery. Not tagged or released.
+- Firmware **`VERSION`** is **`2.29.4`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Patch bump: HA blower/mister discovery. Not tagged separately; released in [v2.30.1](https://github.com/shomanjk/esp32_balboa_spa/releases/tag/v2.30.1).
 
 ## [2.29.3] - 2026-11-30
 
@@ -47,7 +47,7 @@ where version numbers are used.
 
 ### Version bump
 
-- Firmware **`VERSION`** is **`2.29.3`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Patch bump: Home Assistant climate `hvac_action`. Not tagged or released.
+- Firmware **`VERSION`** is **`2.29.3`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Patch bump: Home Assistant climate `hvac_action`. Not tagged separately; released in [v2.30.1](https://github.com/shomanjk/esp32_balboa_spa/releases/tag/v2.30.1).
 
 ## [2.29.2] - 2026-11-20
 
@@ -58,7 +58,7 @@ where version numbers are used.
 
 ### Version bump
 
-- Firmware **`VERSION`** is **`2.29.2`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Patch bump: web log buffer filtering. Follows 2.29.1 ([#51](https://github.com/shomanjk/esp32_balboa_spa/pull/51)). Not tagged or released.
+- Firmware **`VERSION`** is **`2.29.2`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Patch bump: web log buffer filtering. Follows 2.29.1 ([#51](https://github.com/shomanjk/esp32_balboa_spa/pull/51)). Not tagged separately; released in [v2.30.1](https://github.com/shomanjk/esp32_balboa_spa/releases/tag/v2.30.1).
 
 ## [2.29.1] - 2026-11-20
 
@@ -69,7 +69,7 @@ where version numbers are used.
 
 ### Version bump
 
-- Firmware **`VERSION`** is **`2.29.1`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Patch bump: log formatting fixes. Not tagged or released.
+- Firmware **`VERSION`** is **`2.29.1`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Patch bump: log formatting fixes. Not tagged separately; released in [v2.30.1](https://github.com/shomanjk/esp32_balboa_spa/releases/tag/v2.30.1).
 
 ## [2.29.0] - 2026-11-19
 
@@ -1287,7 +1287,8 @@ First **tagged release of this maintained fork** (lineage and workflow: [FORK.md
 
 - **`src/config-example.h`:** Clarified RS485 pin comments for generic ESP32 vs M5; default GPIO16/17 retained for existing setups.
 
-[Unreleased]: https://github.com/shomanjk/esp32_balboa_spa/compare/v2.29.0...HEAD
+[Unreleased]: https://github.com/shomanjk/esp32_balboa_spa/compare/v2.30.1...HEAD
+[2.30.1]: https://github.com/shomanjk/esp32_balboa_spa/compare/v2.29.0...v2.30.1
 [2.29.0]: https://github.com/shomanjk/esp32_balboa_spa/compare/v2.28.1...v2.29.0
 [2.28.1]: https://github.com/shomanjk/esp32_balboa_spa/compare/v2.28.0...v2.28.1
 [2.28.0]: https://github.com/shomanjk/esp32_balboa_spa/compare/v2.27.0...v2.28.0
