@@ -5,6 +5,10 @@
 #include <ArduinoLog.h>
 #include <esp_ota_ops.h>
 #include <esp_task_wdt.h>
+#include <esp_wifi.h>
+#if __has_include(<esp_mac.h>)
+#include <esp_mac.h>
+#endif
 #include <TelnetStream.h>
 #include <time.h>
 #include <stdio.h>
@@ -353,14 +357,57 @@ static void maybeLogPendingTime()
   }
 }
 
+void gatewayIdentityMacBytes(uint8_t out[6])
+{
+  esp_read_mac(out, ESP_MAC_WIFI_STA);
+}
+
+String gatewayIdentityMac()
+{
+  uint8_t m[6];
+  gatewayIdentityMacBytes(m);
+  char buf[18];
+  snprintf(buf, sizeof(buf), "%02X:%02X:%02X:%02X:%02X:%02X", m[0], m[1], m[2], m[3], m[4], m[5]);
+  return String(buf);
+}
+
+void gatewayBalboaMacBytes(uint8_t out[6])
+{
+  uint8_t id[6];
+  gatewayIdentityMacBytes(id);
+  out[0] = 0x00;
+  out[1] = 0x15;
+  out[2] = 0x27;
+  out[3] = id[3];
+  out[4] = id[4];
+  out[5] = id[5];
+}
+
 void wifiModuleSetup()
 {
-  String s = WiFi.macAddress();
+  String s = gatewayIdentityMac();
   sprintf(gatewayName, "spa-%.2s%.2s%.2s%.2s%.2s%.2s", s.c_str(),
           s.c_str() + 3, s.c_str() + 6, s.c_str() + 9, s.c_str() + 12,
           s.c_str() + 15);
 
   WiFi.mode(WIFI_STA);
+#ifdef BALBOA_OUI_MAC
+  {
+    // Experimental: present a Balboa-OUI STA MAC so Home Assistant's built-in Balboa integration
+    // DHCP-discovers the gateway (manifest matcher `001527*`). Identity (gatewayName, MQTT ids) stays on eFuse MAC.
+    uint8_t balboaMac[6];
+    gatewayBalboaMacBytes(balboaMac);
+    const esp_err_t macErr = esp_wifi_set_mac(WIFI_IF_STA, balboaMac);
+    if (macErr == ESP_OK)
+    {
+      Log.notice(F("[WiFi]: BALBOA_OUI_MAC radio MAC set to %s" CR), WiFi.macAddress().c_str());
+    }
+    else
+    {
+      Log.error(F("[WiFi]: BALBOA_OUI_MAC esp_wifi_set_mac failed err=%d" CR), static_cast<int>(macErr));
+    }
+  }
+#endif
   WiFi.setSleep(false);
   WiFi.setAutoReconnect(false);
   WiFi.setHostname(gatewayName);

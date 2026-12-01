@@ -6,6 +6,7 @@
 #include <WiFi.h>
 
 #include "mqttModule.h"
+#include <wifiModule.h>
 #include <spaMessage.h>
 #include <wifiModule.h>
 
@@ -41,7 +42,7 @@ namespace
 
   void macSlug(char *out, size_t outLen)
   {
-    String m = WiFi.macAddress();
+    String m = gatewayIdentityMac();
     size_t j = 0;
     for (unsigned i = 0; i < m.length() && j + 1 < outLen; i++)
     {

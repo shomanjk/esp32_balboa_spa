@@ -22,25 +22,70 @@ void spaCommunicationSetup()
 
 AsyncClient client;
 
-void dataAvailable(void *r, AsyncClient *c, void *buf, size_t len)
+/* TCP delivers the spa gateway's byte stream in arbitrary chunks: one packet can hold several frames or
+ * end mid-frame. Reassemble here and queue one complete `7E len … crc 7E` frame per read-queue message,
+ * as the RS485 path does, so parsing and bridge forwarding see whole frames. */
+static uint8_t remoteRx[4 * BALBOA_MESSAGE_SIZE];
+static size_t remoteRxLen = 0;
+
+static void queueRemoteFrame(const uint8_t *frame, size_t frameLen)
 {
-  // Log.verbose(F("[Comm]: Data Available %x, %d" CR), String((char *)buf).substring(0, len).c_str(), len);
-
   SpaReadQueueMessage *messageToSend = new SpaReadQueueMessage;
-  messageToSend->length = (len < BALBOA_MESSAGE_SIZE ? len : BALBOA_MESSAGE_SIZE);
-  for (int i = 0; i < messageToSend->length; i++)
-  {
-    messageToSend->message[i] = *((uint8_t *)buf + i);
-  }
-
+  messageToSend->length = frameLen;
+  memcpy(messageToSend->message, frame, frameLen);
   if (xQueueSend(spaReadQueue, &messageToSend, 0) != pdTRUE)
   {
     Log.error(F("[Comm]: SPA Read Queue full, dropped %s" CR), msgToString(messageToSend->message, messageToSend->length).c_str());
     delete messageToSend;
   }
-  else
+}
+
+void dataAvailable(void *r, AsyncClient *c, void *buf, size_t len)
+{
+  const uint8_t *in = static_cast<const uint8_t *>(buf);
+  for (size_t i = 0; i < len; i++)
   {
-    // Log.verbose(F("[Comm]: Data added to Read Queue [%d]%s" CR),messageToSend->length, msgToString(messageToSend->message, messageToSend->length).c_str());
+    if (remoteRxLen >= sizeof(remoteRx))
+    {
+      remoteRxLen = 0; // no valid frame fits in the buffer: resync from the next byte
+    }
+    remoteRx[remoteRxLen++] = in[i];
+  }
+
+  size_t pos = 0;
+  while (pos < remoteRxLen)
+  {
+    if (remoteRx[pos] != 0x7E)
+    {
+      pos++;
+      continue;
+    }
+    if (remoteRxLen - pos < 2)
+    {
+      break; // need the length byte
+    }
+    const size_t frameLen = static_cast<size_t>(remoteRx[pos + 1]) + 2;
+    if (remoteRx[pos + 1] < 5 || frameLen > BALBOA_MESSAGE_SIZE)
+    {
+      pos++; // `7E 7E` between frames, or a stray 0x7E inside data
+      continue;
+    }
+    if (remoteRxLen - pos < frameLen)
+    {
+      break; // frame not complete yet
+    }
+    if (remoteRx[pos + frameLen - 1] != 0x7E)
+    {
+      pos++;
+      continue;
+    }
+    queueRemoteFrame(&remoteRx[pos], frameLen);
+    pos += frameLen;
+  }
+  if (pos > 0)
+  {
+    memmove(remoteRx, remoteRx + pos, remoteRxLen - pos);
+    remoteRxLen -= pos;
   }
 }
 
@@ -57,7 +102,9 @@ bool spaCommunicationLoop(IPAddress spaIP)
     esp_task_wdt_init(RUNNING_WDT_TIMEOUT, true);
     client.onData(dataAvailable);
     client.onDisconnect([](void *r, AsyncClient *c)
-                        { Log.verbose(F("[Comm]: Disconnected from Spa" CR)); });
+                        {
+                          remoteRxLen = 0; // drop any partial frame from the old connection
+                          Log.verbose(F("[Comm]: Disconnected from Spa" CR)); });
     client.onConnect([](void *r, AsyncClient *c)
                      { Log.verbose(F("[Comm]: Connected to Spa %p" CR), c->remoteIP()); });
     client.onTimeout([](void *r, AsyncClient *c, uint32_t time)

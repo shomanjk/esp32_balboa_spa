@@ -90,6 +90,14 @@ const long gmtOffset_sec = GMT_OFFSET;
 const int daylightOffset_sec = DAYLIGHT_OFFSET;
 extern char gatewayName[20];
 
+/** Factory (eFuse) Wi-Fi STA MAC. Stable identity for gateway name, MQTT ids and SCI token even when
+ *  `BALBOA_OUI_MAC` changes the on-air MAC. */
+void gatewayIdentityMacBytes(uint8_t out[6]);
+/** `gatewayIdentityMacBytes` formatted like `WiFi.macAddress()` (`AA:BB:CC:DD:EE:FF`). */
+String gatewayIdentityMac();
+/** MAC the gateway advertises as a Balboa module: `00:15:27` + identity MAC bytes 3..5. */
+void gatewayBalboaMacBytes(uint8_t out[6]);
+
 void wifiModuleSetup();
 void wifiModuleLoop();
 void notifyOfUpdateStarted();

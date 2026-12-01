@@ -21,8 +21,8 @@ The WiFi Module can be discovered on an network by sending a UDP broadcast packe
 
 */
 
-char packetBuffer[255];
-char ReplyBuffer[] = "BWGSPA\r\n00-15-27-00-00-01\r\n";
+static char packetBuffer[255];
+static char ReplyBuffer[] = "BWGSPA\r\n00-15-27-00-00-01\r\n";
 // Status of Discovery
 bool connected = false;
 bool initialSend = false;
@@ -44,6 +44,25 @@ unsigned long lastDiscovery = 0;
 
 bool findSpaLoop()
 {
+#ifdef REMOTE_SPA_IP
+  // Fixed spa gateway address (e.g. a bench relay build): skip UDP discovery, which also picks up
+  // discovery requests from apps, Home Assistant and this gateway's own bridge on port 30303.
+  if (!spaIPCount)
+  {
+    IPAddress fixed;
+    if (fixed.fromString(REMOTE_SPA_IP))
+    {
+      spaIP[0] = fixed;
+      spaIPCount = 1;
+      Log.notice(F("[findSpa]: Using fixed spa gateway %s (REMOTE_SPA_IP)" CR), REMOTE_SPA_IP);
+    }
+    else
+    {
+      Log.error(F("[findSpa]: REMOTE_SPA_IP '%s' is not a valid IPv4 address" CR), REMOTE_SPA_IP);
+    }
+  }
+  return (spaIPCount > 0);
+#endif
   if (!spaIPCount)
   { // No Spa's found yet
     if (!listening)

@@ -4899,8 +4899,8 @@ void handleLoginData(AsyncWebServerRequest *request)
     DynamicJsonDocument doc(128);
 
     doc["username"] = WiFi.getHostname();
-    doc["token"] = WiFi.macAddress();
-    doc["device"]["device_id"] = WiFi.macAddress();
+    doc["token"] = gatewayIdentityMac();
+    doc["device"]["device_id"] = gatewayIdentityMac();
 
     serializeJsonPretty(doc, *response);
     request->send(response);
