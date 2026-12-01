@@ -1029,6 +1029,13 @@ static GatewayChipTempStatus classifyGatewayChipTemp(float tempC)
   GatewayChipTempStatus status;
   status.available = true;
   status.tempC = tempC;
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  // ESP32-S3 readings include a per-chip eFuse calibration offset (+16 °C seen on one board), so fixed
+  // thresholds would be arbitrary: show the reading without a warning level (#35, #41).
+  status.statusKey = "informational";
+  status.statusLabel = "Informational";
+  status.badgeColor = "#4b5563";
+#else
   if (tempC >= 100.0f)
   {
     status.statusKey = "critical";
@@ -1053,6 +1060,7 @@ static GatewayChipTempStatus classifyGatewayChipTemp(float tempC)
     status.statusLabel = "Normal";
     status.badgeColor = "#04AA6D";
   }
+#endif
   return status;
 }
 
@@ -1105,7 +1113,11 @@ static void appendGatewayChipTempStateSubCard(HtmlOut &html)
     html += "—";
   }
   html += "</span></div>";
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  html += "<p style='margin:8px 0 0 0;font-size:14px;color:var(--muted)'>ESP32-S3 die sensor — includes a per-chip calibration offset, so readings differ between boards and no warning thresholds apply. Not cabinet ambient.</p></div>";
+#else
   html += "<p style='margin:8px 0 0 0;font-size:14px;color:var(--muted)'>ESP32 die sensor — approximate; not cabinet ambient.</p></div>";
+#endif
 }
 
 template <typename HtmlOut>

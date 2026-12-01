@@ -8,6 +8,16 @@ where version numbers are used.
 
 ## [Unreleased]
 
+## [2.30.1] - 2026-11-30
+
+### Changed
+
+- **ESP32-S3 chip temperature is informational only** ([`lib/spaWebServer/spaWebServer.cpp`](lib/spaWebServer/spaWebServer.cpp)): on S3 boards (AtomS3 Lite) the `/state` chip temperature badge now reads **Informational** (grey) and `chipTempStatus` in the JSON APIs is `informational`, instead of Normal / Elevated / High / Critical. S3 readings include a per-chip eFuse calibration offset (+16 °C on one board), so fixed thresholds did not mean the same thing on every board. The reading itself (`chipTempC`) is unchanged. Classic ESP32 boards (Atom Lite) keep their thresholds. Follow-up to [#35](https://github.com/shomanjk/esp32_balboa_spa/issues/35) / [#41](https://github.com/shomanjk/esp32_balboa_spa/pull/41), as suggested by gregbert42.
+
+### Version bump
+
+- Firmware **`VERSION`** is **`2.30.1`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Patch bump: S3 chip temperature badge. Not tagged or released.
+
 ## [2.30.0] - 2026-11-30
 
 ### Added
