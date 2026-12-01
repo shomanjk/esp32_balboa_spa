@@ -833,8 +833,20 @@ namespace
       publishLight(macSlugStr, "light2", "Spa light 2", "status", "light2", "button/18", "mdi:lightbulb", "On", "Off");
     else
       retractDiscoveryConfig("light", "light2");
-    publishSwitch(macSlugStr, "blower", "Spa blower", "status", "blower", "button/12", nullptr, "On", "Off");
-    publishSwitch(macSlugStr, "mister", "Spa mister", "status", "mister", "button/14", nullptr, "On", "Off");
+    // Blower / mister switches only when the pack's configuration frame lists them (previously published
+    // unconditionally, so packs without a blower or mister got ghost switches). Until the configuration frame
+    // has arrived, leave any retained switch alone rather than retracting one that may be real.
+    if (spaConfigurationData.lastUpdate != 0)
+    {
+      if (desired & HA_BLOWER)
+        publishSwitch(macSlugStr, "blower", "Spa blower", "status", "blower", "button/12", nullptr, "On", "Off");
+      else
+        retractDiscoveryConfig("switch", "blower");
+      if (desired & HA_MISTER)
+        publishSwitch(macSlugStr, "mister", "Spa mister", "status", "mister", "button/14", nullptr, "On", "Off");
+      else
+        retractDiscoveryConfig("switch", "mister");
+    }
     publishButton(macSlugStr, "sync_panel_time", "Spa sync panel clock", "syncTime", "1", "mdi:clock-check");
     publishFilterScheduleEntities(macSlugStr);
     publishCommandResultSensor(macSlugStr);
