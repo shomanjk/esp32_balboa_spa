@@ -8,9 +8,15 @@ where version numbers are used.
 
 ## [Unreleased]
 
+## [2.29.3] - 2026-11-30
+
 ### Fixed
 
-- **Home Assistant climate history shaded as heating all the time** ([`lib/mqttModule/haMqttDiscovery.cpp`](lib/mqttModule/haMqttDiscovery.cpp)): the climate discovery had no `action_topic`, so the entity never reported `hvac_action`, and HA's history graph fell back to shading every period in `heat` mode (Ready, almost always) as heating. Discovery now maps the existing `status/heatingState` topic to `hvac_action` (`heating` when the state starts with `Heating`, otherwise `idle`), so the graph shades only while the heater actually runs. The climate discovery document moves to a 2048-byte heap `DynamicJsonDocument` (was a 1536-byte `StaticJsonDocument`, which left almost no room for the two new keys). Older history is not redrawn.
+- **Home Assistant climate history shaded as heating all the time** ([`lib/mqttModule/haMqttDiscovery.cpp`](lib/mqttModule/haMqttDiscovery.cpp)): the climate discovery had no `action_topic`, so the entity never reported `hvac_action`, and HA's history graph fell back to shading every period in `heat` mode (Ready, almost always) as heating. Discovery now maps the existing `status/heatingState` topic to `hvac_action` (`heating` when the state starts with `Heating`, otherwise `idle`), so the graph shades only while the heater actually runs. The climate discovery document moves to a 2048-byte heap `DynamicJsonDocument` (was a 1536-byte `StaticJsonDocument`, which left almost no room for the two new keys). Older history is not redrawn. Contributed by gregbert42 in [#55](https://github.com/shomanjk/esp32_balboa_spa/pull/55).
+
+### Version bump
+
+- Firmware **`VERSION`** is **`2.29.3`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Patch bump: Home Assistant climate `hvac_action`. Not tagged or released.
 
 ## [2.29.2] - 2026-11-20
 
