@@ -823,30 +823,29 @@ namespace
 
   void publishWritableEntities(const char *macSlugStr, uint32_t desired)
   {
+    // Equipment entities follow the pack's configuration frame. Until it has arrived (e.g. an information-only
+    // pass at boot), publish what is known but retract nothing, so real equipment does not drop out of HA.
+    const bool configKnown = spaConfigurationData.lastUpdate != 0;
     retractWritableOverlapConfigs();
     publishClimate(macSlugStr);
     if (desired & HA_LIGHT1)
       publishLight(macSlugStr, "light1", "Spa light 1", "status", "light1", "button/17", "mdi:lightbulb", "On", "Off");
-    else
+    else if (configKnown)
       retractDiscoveryConfig("light", "light1");
     if (desired & HA_LIGHT2)
       publishLight(macSlugStr, "light2", "Spa light 2", "status", "light2", "button/18", "mdi:lightbulb", "On", "Off");
-    else
+    else if (configKnown)
       retractDiscoveryConfig("light", "light2");
-    // Blower / mister switches only when the pack's configuration frame lists them (previously published
-    // unconditionally, so packs without a blower or mister got ghost switches). Until the configuration frame
-    // has arrived, leave any retained switch alone rather than retracting one that may be real.
-    if (spaConfigurationData.lastUpdate != 0)
-    {
-      if (desired & HA_BLOWER)
-        publishSwitch(macSlugStr, "blower", "Spa blower", "status", "blower", "button/12", nullptr, "On", "Off");
-      else
-        retractDiscoveryConfig("switch", "blower");
-      if (desired & HA_MISTER)
-        publishSwitch(macSlugStr, "mister", "Spa mister", "status", "mister", "button/14", nullptr, "On", "Off");
-      else
-        retractDiscoveryConfig("switch", "mister");
-    }
+    // Blower / mister switches only when the configuration frame lists them (previously published
+    // unconditionally, so packs without a blower or mister got ghost switches).
+    if (desired & HA_BLOWER)
+      publishSwitch(macSlugStr, "blower", "Spa blower", "status", "blower", "button/12", nullptr, "On", "Off");
+    else if (configKnown)
+      retractDiscoveryConfig("switch", "blower");
+    if (desired & HA_MISTER)
+      publishSwitch(macSlugStr, "mister", "Spa mister", "status", "mister", "button/14", nullptr, "On", "Off");
+    else if (configKnown)
+      retractDiscoveryConfig("switch", "mister");
     publishButton(macSlugStr, "sync_panel_time", "Spa sync panel clock", "syncTime", "1", "mdi:clock-check");
     publishFilterScheduleEntities(macSlugStr);
     publishCommandResultSensor(macSlugStr);
@@ -857,7 +856,7 @@ namespace
       {
         publishWritablePumpBit(b, macSlugStr);
       }
-      else
+      else if (configKnown)
       {
         retractDiscoveryConfig("switch", b == HA_PUMP1 ? "pump1" : b == HA_PUMP2 ? "pump2"
                                         : b == HA_PUMP3   ? "pump3"
@@ -907,7 +906,11 @@ void publishHomeAssistantDiscoveryExpanded()
   const uint32_t desired = computeDesiredEquipmentMask();
   /* Retract every optional slot we are not publishing, including stale retained discovery from older sessions
    * or firmware (previously we only retracted bits published in-RAM this boot, so HA kept ghost entities). */
-  const uint32_t retract = ALL_EQUIPMENT_BITS & ~desired;
+  uint32_t retract = ALL_EQUIPMENT_BITS & ~desired;
+  /* Information-only pass (configuration frame not seen yet): only the information-derived slots are known, so
+   * leave pump / light / blower / mister / circ discovery alone until the configuration frame arrives. */
+  if (spaConfigurationData.lastUpdate == 0)
+    retract &= (HA_MODEL | HA_SOFTWARE);
 
   for (uint32_t b = HA_PUMP1; b <= HA_SOFTWARE; b <<= 1)
   {
