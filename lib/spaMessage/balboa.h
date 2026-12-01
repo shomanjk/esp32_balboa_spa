@@ -341,7 +341,9 @@ const std::map<uint8_t, const char *> heatingModeMap = {
     {2, "Ready in Rest"},
     {3, "Ready in Rest"}};
 
-/** Status byte 10 bits 4–5: heating activity / stage (not heating mode). */
+/** Status byte 10 bits 4–5: heating activity / stage (not heating mode).
+ *  The HA climate action_template (haMqttDiscovery.cpp) maps labels starting with "Heating" to hvac_action
+ *  heating; keep that prefix on heating labels and off idle ones. */
 const std::map<uint8_t, const char *> heatingStateMap = {
     {0, "Idle / not heating"},
     {1, "Heating (active)"},

@@ -460,7 +460,7 @@ namespace
     char uniqueId[64];
     snprintf(uniqueId, sizeof(uniqueId), "%s_%s", macSlugStr, "spa_controls");
 
-    StaticJsonDocument<1536> doc;
+    DynamicJsonDocument doc(2048); // heap; was 1536, too tight once action_* was added
     JsonObject root = doc.to<JsonObject>();
     root["name"] = "Spa controls";
     root["unique_id"] = uniqueId;
@@ -474,6 +474,9 @@ namespace
     JsonArray modes = root.createNestedArray("modes");
     modes.add("heat");
     modes.add("off");
+    // hvac_action: without it, HA's history graph shades the whole time the mode is "heat" as heating.
+    root["action_topic"] = stateTopic("status", "heatingState");
+    root["action_template"] = "{{ 'heating' if value.startswith('Heating') else 'idle' }}";
     root["preset_mode_state_topic"] = stateTopic("status", "tempRange");
     root["preset_mode_command_topic"] = commandTopic("preset");
     JsonArray presets = root.createNestedArray("preset_modes");
@@ -820,18 +823,29 @@ namespace
 
   void publishWritableEntities(const char *macSlugStr, uint32_t desired)
   {
+    // Equipment entities follow the pack's configuration frame. Until it has arrived (e.g. an information-only
+    // pass at boot), publish what is known but retract nothing, so real equipment does not drop out of HA.
+    const bool configKnown = spaConfigurationData.lastUpdate != 0;
     retractWritableOverlapConfigs();
     publishClimate(macSlugStr);
     if (desired & HA_LIGHT1)
       publishLight(macSlugStr, "light1", "Spa light 1", "status", "light1", "button/17", "mdi:lightbulb", "On", "Off");
-    else
+    else if (configKnown)
       retractDiscoveryConfig("light", "light1");
     if (desired & HA_LIGHT2)
       publishLight(macSlugStr, "light2", "Spa light 2", "status", "light2", "button/18", "mdi:lightbulb", "On", "Off");
-    else
+    else if (configKnown)
       retractDiscoveryConfig("light", "light2");
-    publishSwitch(macSlugStr, "blower", "Spa blower", "status", "blower", "button/12", nullptr, "On", "Off");
-    publishSwitch(macSlugStr, "mister", "Spa mister", "status", "mister", "button/14", nullptr, "On", "Off");
+    // Blower / mister switches only when the configuration frame lists them (previously published
+    // unconditionally, so packs without a blower or mister got ghost switches).
+    if (desired & HA_BLOWER)
+      publishSwitch(macSlugStr, "blower", "Spa blower", "status", "blower", "button/12", nullptr, "On", "Off");
+    else if (configKnown)
+      retractDiscoveryConfig("switch", "blower");
+    if (desired & HA_MISTER)
+      publishSwitch(macSlugStr, "mister", "Spa mister", "status", "mister", "button/14", nullptr, "On", "Off");
+    else if (configKnown)
+      retractDiscoveryConfig("switch", "mister");
     publishButton(macSlugStr, "sync_panel_time", "Spa sync panel clock", "syncTime", "1", "mdi:clock-check");
     publishFilterScheduleEntities(macSlugStr);
     publishCommandResultSensor(macSlugStr);
@@ -842,7 +856,7 @@ namespace
       {
         publishWritablePumpBit(b, macSlugStr);
       }
-      else
+      else if (configKnown)
       {
         retractDiscoveryConfig("switch", b == HA_PUMP1 ? "pump1" : b == HA_PUMP2 ? "pump2"
                                         : b == HA_PUMP3   ? "pump3"
@@ -892,14 +906,18 @@ void publishHomeAssistantDiscoveryExpanded()
   const uint32_t desired = computeDesiredEquipmentMask();
   /* Retract every optional slot we are not publishing, including stale retained discovery from older sessions
    * or firmware (previously we only retracted bits published in-RAM this boot, so HA kept ghost entities). */
-  const uint32_t retract = ALL_EQUIPMENT_BITS & ~desired;
+  uint32_t retract = ALL_EQUIPMENT_BITS & ~desired;
+  /* Information-only pass (configuration frame not seen yet): only the information-derived slots are known, so
+   * leave pump / light / blower / mister / circ discovery alone until the configuration frame arrives. */
+  if (spaConfigurationData.lastUpdate == 0)
+    retract &= (HA_MODEL | HA_SOFTWARE);
 
   for (uint32_t b = HA_PUMP1; b <= HA_SOFTWARE; b <<= 1)
   {
     if (retract & b)
     {
       retractEquipmentBit(b, macStr);
-      Log.verbose(F("[HA discovery]: retract equipment bit 0x%lx" CR), (unsigned long)b);
+      Log.verbose(F("[HA discovery]: retract equipment bit 0x%x" CR), (unsigned long)b);
     }
   }
 
@@ -912,7 +930,7 @@ void publishHomeAssistantDiscoveryExpanded()
   publishWritableEntities(macStr, desired);
 
   if (desired != 0)
-    Log.notice(F("[HA discovery]: equipment discovery mask 0x%lx (config=%lu info=%lu)" CR),
+    Log.notice(F("[HA discovery]: equipment discovery mask 0x%x (config=%u info=%u)" CR),
                (unsigned long)desired,
                (unsigned long)spaConfigurationData.lastUpdate,
                (unsigned long)spaInformationData.lastUpdate);

@@ -12,6 +12,49 @@ where version numbers are used.
 
 - **Optional `TIMEZONE_POSIX` for automatic daylight saving time** ([`lib/wifiModule/wifiModule.cpp`](lib/wifiModule/wifiModule.cpp), [`src/config-example.h`](src/config-example.h)): `GMT_OFFSET` plus `DAYLIGHT_OFFSET` is a fixed offset all year, so a gateway configured for summer time showed (and, with `AUTO_SYNC_PANEL_CLOCK`, wrote to the panel) a clock one hour ahead after the autumn change. Defining `TIMEZONE_POSIX` (for example `"CET-1CEST,M3.5.0,M10.5.0/3"`) uses `configTzTime()` so the change happens automatically. Without it, behavior is unchanged.
 
+## [2.29.4] - 2026-11-30
+
+### Fixed
+
+- **Home Assistant: no more `Spa blower` / `Spa mister` switches on packs without them** ([`lib/mqttModule/haMqttDiscovery.cpp`](lib/mqttModule/haMqttDiscovery.cpp)): the writable blower and mister switches were published on every discovery pass regardless of equipment, so every gateway showed both in HA (and they came back after each reboot if deleted). They are now published only when the pack's configuration frame lists a blower / mister, and their retained discovery configs are removed otherwise, so HA drops the ghost entities on its own. Packs that do have a blower or mister are unchanged.
+- **Home Assistant: equipment no longer drops out while the configuration frame is pending** ([`lib/mqttModule/haMqttDiscovery.cpp`](lib/mqttModule/haMqttDiscovery.cpp)): when the spa's information frame arrived before its configuration frame, the discovery pass saw no equipment and retracted every pump, light, circulation and blower entity until the configuration frame followed. Discovery now retracts only information-derived entities (model, software ID) until the configuration frame is known.
+
+### Version bump
+
+- Firmware **`VERSION`** is **`2.29.4`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Patch bump: HA blower/mister discovery. Not tagged or released.
+
+## [2.29.3] - 2026-11-30
+
+### Fixed
+
+- **Home Assistant climate history shaded as heating all the time** ([`lib/mqttModule/haMqttDiscovery.cpp`](lib/mqttModule/haMqttDiscovery.cpp)): the climate discovery had no `action_topic`, so the entity never reported `hvac_action`, and HA's history graph fell back to shading every period in `heat` mode (Ready, almost always) as heating. Discovery now maps the existing `status/heatingState` topic to `hvac_action` (`heating` when the state starts with `Heating`, otherwise `idle`), so the graph shades only while the heater actually runs. The climate discovery document moves to a 2048-byte heap `DynamicJsonDocument` (was a 1536-byte `StaticJsonDocument`, which left almost no room for the two new keys). Older history is not redrawn. Contributed by gregbert42 in [#55](https://github.com/shomanjk/esp32_balboa_spa/pull/55).
+
+### Version bump
+
+- Firmware **`VERSION`** is **`2.29.3`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Patch bump: Home Assistant climate `hvac_action`. Not tagged or released.
+
+## [2.29.2] - 2026-11-20
+
+### Changed
+
+- **Idle Clear-to-Send kept out of the web log buffer** ([`lib/webLogBuffer/webLogBuffer.cpp`](lib/webLogBuffer/webLogBuffer.cpp)): `[BridgeDiag]: cts … depth_before=0` lines are no longer stored in the 80-line ring behind `/logs`, `/api/logs` and the WebSocket tail. Idle CTS arrives about 30 times a second and filled the ring in under 3 s at the default verbose level, so opening `/logs` or polling `/api/logs` after something happened showed only CTS noise. USB serial and Telnet still receive every idle CTS line, and CTS that carry a frame (`depth_before` > 0) stay in the ring along with all other `[BridgeDiag]` lines. CTS cadence is also available as `ctsCount` / `lastCtsMs` in the JSON APIs. Reported in [#36](https://github.com/shomanjk/esp32_balboa_spa/issues/36).
+- **`/logs`: removed the "Hide idle CTS" and "Show hidden" checkboxes and the hidden-line counter** ([`lib/spaWebServer/spaWebServer.cpp`](lib/spaWebServer/spaWebServer.cpp), [`lib/spaWebServer/spaPortalAssets.h`](lib/spaWebServer/spaPortalAssets.h)). The page no longer receives idle CTS lines, so there is nothing for them to hide.
+
+### Version bump
+
+- Firmware **`VERSION`** is **`2.29.2`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Patch bump: web log buffer filtering. Follows 2.29.1 ([#51](https://github.com/shomanjk/esp32_balboa_spa/pull/51)). Not tagged or released.
+
+## [2.29.1] - 2026-11-20
+
+### Fixed
+
+- **Panel clock auto-sync log lines** ([`lib/spaMessage/spaCommandDispatcher.cpp`](lib/spaMessage/spaCommandDispatcher.cpp)): the "skipped" and "sent" lines printed `panel 2d:2d gateway 2d:2d` because ArduinoLog does not support `%02d`. The times are now pre-formatted as `HH:MM`. Reported in [#36](https://github.com/shomanjk/esp32_balboa_spa/issues/36).
+- **`%lu` and `%lx` in log lines** ([`lib/wifiModule/wifiModule.cpp`](lib/wifiModule/wifiModule.cpp), [`lib/bridge/bridge.cpp`](lib/bridge/bridge.cpp), [`lib/localRS485Communication/rs485.cpp`](lib/localRS485Communication/rs485.cpp), [`lib/spaMessage/spaMessage.cpp`](lib/spaMessage/spaMessage.cpp), [`lib/mqttModule/haMqttDiscovery.cpp`](lib/mqttModule/haMqttDiscovery.cpp)): ArduinoLog reads `%l` as a complete specifier, so `%lu` printed a stray `u` after the number (`ms=123786u`, `Offline for 5000ums`) and `%lx` printed the HA discovery equipment mask in **decimal** behind a `0x` prefix. The 21 affected log lines now use ArduinoLog's `%u` (unsigned long) and `%x`. MQTT payloads and web JSON use real `snprintf` and were not affected.
+
+### Version bump
+
+- Firmware **`VERSION`** is **`2.29.1`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Patch bump: log formatting fixes. Not tagged or released.
+
 ## [2.29.0] - 2026-11-19
 
 ### Added
