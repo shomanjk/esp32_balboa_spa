@@ -8,6 +8,17 @@ where version numbers are used.
 
 ## [Unreleased]
 
+## [2.29.4] - 2026-11-30
+
+### Fixed
+
+- **Home Assistant: no more `Spa blower` / `Spa mister` switches on packs without them** ([`lib/mqttModule/haMqttDiscovery.cpp`](lib/mqttModule/haMqttDiscovery.cpp)): the writable blower and mister switches were published on every discovery pass regardless of equipment, so every gateway showed both in HA (and they came back after each reboot if deleted). They are now published only when the pack's configuration frame lists a blower / mister, and their retained discovery configs are removed otherwise, so HA drops the ghost entities on its own. Packs that do have a blower or mister are unchanged.
+- **Home Assistant: equipment no longer drops out while the configuration frame is pending** ([`lib/mqttModule/haMqttDiscovery.cpp`](lib/mqttModule/haMqttDiscovery.cpp)): when the spa's information frame arrived before its configuration frame, the discovery pass saw no equipment and retracted every pump, light, circulation and blower entity until the configuration frame followed. Discovery now retracts only information-derived entities (model, software ID) until the configuration frame is known.
+
+### Version bump
+
+- Firmware **`VERSION`** is **`2.29.4`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Patch bump: HA blower/mister discovery. Not tagged or released.
+
 ## [2.29.3] - 2026-11-30
 
 ### Fixed
