@@ -8,6 +8,9 @@
 
 #if defined(DIAG_FAULT_CAPTURE)
 #include <ArduinoJson.h>
+#include <esp_freertos_hooks.h>
+
+#include "faultWdtWatch.h"
 
 /** Bump when RTC ring layout changes (invalidates prior slow-memory contents). */
 #define FAULT_MAGIC 0xFA914CA9u
@@ -39,6 +42,96 @@ RTC_NOINIT_ATTR static uint32_t s_abort_magic;
 
 RTC_NOINIT_ATTR static char s_lastIngress[96];
 RTC_NOINIT_ATTR static uint32_t s_ingress_magic;
+
+#define FAULT_TWDT_MAGIC 0x7D7C0001u
+#define FAULT_TWDT_NAME_MAX 16 // configMAX_TASK_NAME_LEN
+#define FAULT_TWDT_AGE_NEVER 0xFFFFFFFFu
+
+/** Raw snapshot taken in the TWDT interrupt; formatted into fault-log lines on the next boot. */
+typedef struct
+{
+  uint32_t magic;
+  uint32_t beatAgeMs[FAULT_WDT_WATCH_COUNT];
+  char cpuTask[2][FAULT_TWDT_NAME_MAX];
+} FaultTwdtSnapshot;
+
+RTC_NOINIT_ATTR static FaultTwdtSnapshot s_twdt;
+
+volatile TickType_t g_faultWdtBeatTick[FAULT_WDT_WATCH_COUNT] = {};
+
+static bool faultWdtIdle0Hook()
+{
+  faultWdtHeartbeat(FAULT_WDT_IDLE0);
+  return true;
+}
+
+static void faultTwdtCopyName(char *dst, TaskHandle_t task)
+{
+  const char *src = task != nullptr ? pcTaskGetName(task) : nullptr;
+  if (src == nullptr)
+  {
+    src = "?";
+  }
+  size_t i = 0;
+  for (; i < FAULT_TWDT_NAME_MAX - 1 && src[i] != '\0'; i++)
+  {
+    dst[i] = src[i];
+  }
+  dst[i] = '\0';
+}
+
+/**
+ * Overrides the weak ESP-IDF hook. task_wdt_isr calls it after printing the stuck-task list to
+ * serial and before abort(), while holding the TWDT spinlock with interrupts off: no TWDT APIs,
+ * no heap, no logging, no printf. Only tick reads, TCB name reads and RTC stores.
+ */
+extern "C" void esp_task_wdt_isr_user_handler(void)
+{
+  const TickType_t now = xTaskGetTickCountFromISR();
+  for (uint8_t i = 0; i < FAULT_WDT_WATCH_COUNT; i++)
+  {
+    const TickType_t beat = g_faultWdtBeatTick[i];
+    s_twdt.beatAgeMs[i] = beat == 0 ? FAULT_TWDT_AGE_NEVER
+                                    : static_cast<uint32_t>((now - beat) * portTICK_PERIOD_MS);
+  }
+  for (BaseType_t cpu = 0; cpu < 2; cpu++)
+  {
+    faultTwdtCopyName(s_twdt.cpuTask[cpu], xTaskGetCurrentTaskHandleForCPU(cpu));
+  }
+  s_twdt.magic = FAULT_TWDT_MAGIC;
+}
+
+static void faultTwdtFormatAge(char *out, size_t outLen, uint32_t ageMs)
+{
+  if (ageMs == FAULT_TWDT_AGE_NEVER)
+  {
+    snprintf(out, outLen, "never");
+  }
+  else
+  {
+    snprintf(out, outLen, "%lums", static_cast<unsigned long>(ageMs));
+  }
+}
+
+/** Two lines: heartbeat age per watched task (the stalled one is >= the TWDT timeout), then what each core was running. */
+static void faultTwdtAppendSnapshot()
+{
+  if (s_twdt.magic != FAULT_TWDT_MAGIC)
+  {
+    return;
+  }
+  s_twdt.magic = 0;
+  char loopAge[16];
+  char tcpAge[16];
+  char idleAge[16];
+  faultTwdtFormatAge(loopAge, sizeof(loopAge), s_twdt.beatAgeMs[FAULT_WDT_LOOP]);
+  faultTwdtFormatAge(tcpAge, sizeof(tcpAge), s_twdt.beatAgeMs[FAULT_WDT_ASYNC_TCP]);
+  faultTwdtFormatAge(idleAge, sizeof(idleAge), s_twdt.beatAgeMs[FAULT_WDT_IDLE0]);
+  s_twdt.cpuTask[0][FAULT_TWDT_NAME_MAX - 1] = '\0';
+  s_twdt.cpuTask[1][FAULT_TWDT_NAME_MAX - 1] = '\0';
+  faultCaptureAppendf("[fault] TWDT last beat: loop %s, async_tcp %s, idle0 %s", loopAge, tcpAge, idleAge);
+  faultCaptureAppendf("[fault] TWDT running: cpu0 %s, cpu1 %s", s_twdt.cpuTask[0], s_twdt.cpuTask[1]);
+}
 
 static const char *faultResetReasonName(esp_reset_reason_t r)
 {
@@ -123,11 +216,16 @@ static const char *faultCaptureMessageText(const char *line)
 void faultCaptureInit()
 {
   faultCaptureEnsureInit();
+  if (esp_register_freertos_idle_hook_for_cpu(faultWdtIdle0Hook, 0) != ESP_OK)
+  {
+    faultCaptureAppend("[fault] idle0 TWDT heartbeat hook not registered");
+  }
 }
 
 void faultCaptureOnBootFromResetReason()
 {
   faultCaptureEnsureInit();
+  faultTwdtAppendSnapshot(); // taken in the TWDT ISR, before the abort below
   if (s_abort_magic == FAULT_ABORT_MAGIC)
   {
     faultCaptureAppendf("[fault] esp_system_abort %s", s_abortRtc);

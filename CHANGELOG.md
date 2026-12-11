@@ -8,6 +8,16 @@ where version numbers are used.
 
 ## [Unreleased]
 
+## [2.31.0] - 2026-12-11
+
+### Added
+
+- **Task-watchdog fault log names the stalled task** ([`lib/faultCapture/faultCapture.cpp`](lib/faultCapture/faultCapture.cpp), [`lib/faultCapture/faultWdtWatch.h`](lib/faultCapture/faultWdtWatch.h)): after a `TASK_WDT` reboot, `GET /api/diagnostics` `faultLog` now carries two extra lines: `TWDT last beat: loop …ms, async_tcp …ms, idle0 …ms` (the task whose age is at or past the watchdog timeout, 60 s after spa ID assignment, is the one that hung) and `TWDT running: cpu0 …, cpu1 …`. Previously the only record was `abort() was called at PC 0x… on core 0`, which always decodes to the watchdog's own interrupt handler, and ESP-IDF printed the stuck-task list only on the USB serial port. The three watched tasks (Arduino `loopTask`, the `async_tcp` service task, core-0 idle) record a heartbeat next to their watchdog reset; the ESP-IDF `esp_task_wdt_isr_user_handler` hook copies the ages and running task names to RTC memory before the abort. Only in builds with **`DIAG_FAULT_CAPTURE`** (the `M5AtomLite-tub*` and `M5AtomS3Lite-tub*` envs). Adds a one-line heartbeat to the vendored AsyncTCP service loop.
+
+### Version bump
+
+- Firmware **`VERSION`** is **`2.31.0`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Minor bump: stalled-task capture for task-watchdog reboots. Not tagged.
+
 ## [2.30.1] - 2026-11-30
 
 ### Changed

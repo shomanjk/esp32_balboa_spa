@@ -15,6 +15,8 @@ extern "C" {
 
 #if CONFIG_ASYNC_TCP_USE_WDT
 #include "esp_task_wdt.h"
+// Local patch: TWDT heartbeat for post-mortem fault capture (lib/faultCapture/faultWdtWatch.h).
+#include <faultWdtWatch.h>
 #endif
 
 // Required for:
@@ -339,6 +341,7 @@ static void _async_service_task(void *pvParameters) {
     }
 #if CONFIG_ASYNC_TCP_USE_WDT
     esp_task_wdt_reset();
+    faultWdtHeartbeat(FAULT_WDT_ASYNC_TCP);
 #endif
   }
 #if CONFIG_ASYNC_TCP_USE_WDT
