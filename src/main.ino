@@ -7,6 +7,7 @@
 // Local Libraries
 #include <restartReason.h>
 #include <faultCapture.h>
+#include <faultWdtWatch.h>
 #include <wifiModule.h>
 #include <findSpa.h>
 #include <spaCommunication.h>
@@ -148,6 +149,7 @@ void setup()
 void loop()
 {
   esp_task_wdt_reset();
+  faultWdtHeartbeat(FAULT_WDT_LOOP);
 #ifdef LOCAL_CLIENT
   rs485Loop();
   rs485BootSafetyTick();
