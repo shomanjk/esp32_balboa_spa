@@ -142,7 +142,7 @@ Planned or deferred enhancements (not commitments; order and timing vary).
 | Path | Query | Purpose |
 | --- | --- | --- |
 | `/api/version` | — | Firmware identity: `version`, `build`, `hostname`, `ip`, `restartReason`, `espResetReason`, `lastRestartIntent`, plus GitHub update-check URLs. |
-| `/api/diagnostics` | — | Gateway post-mortem: `deviceUptimeMs`, RTC `faultLog`, `lastBridgeIngress`, chip temp (`chipTempC` / status fields), `panelClockAutoSync`; also echoes `version` / `hostname` / `ip`. |
+| `/api/diagnostics` | — | Gateway post-mortem: `deviceUptimeMs`, RTC `faultLog` (repeats merged with `count`), `lastTaskWdt` (last task-watchdog reboot), `lastBridgeIngress`, chip temp (`chipTempC` / status fields), `panelClockAutoSync`; also echoes `version` / `hostname` / `ip`. |
 | `/api/wifi` | — | Wi‑Fi station: `connected`, `status` / `statusName`, `mac`, `hostname`; when connected: `ssid`, `rssi`, `ip`, `gateway`, `subnet`, `dns`, `channel`. |
 | `/api/rs485` | — | UART pins, baud, `autoTx`, byte/frame/CRC counters, polarity (`normal` / `inverted_rx_tx`), lock state, `health`. |
 | `/api/rs485/raw` | `limit` (default **80**, cap **256**) | Bounded recent RX bytes: `bytesHex`, `items[]` with `tMs`, `gapMs`, `byte`, `mode`, `uartAvailable`. |

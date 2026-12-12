@@ -18,6 +18,7 @@
 #include "rs485.h"
 #include "bridge.h"
 #include <faultCapture.h>
+#include <faultWdtWatch.h>
 #include <diagBridgeLog.h>
 
 struct SpaFaultLogHistoryScan
@@ -318,6 +319,7 @@ void spaMessageLoop()
       continue;
     }
     esp_task_wdt_reset();
+    faultWdtHeartbeat(FAULT_WDT_LOOP);
     // Log.verbose(F("[Mess]: Queue Message Received: [%d]%s" CR), message->length, msgToString(message->message, message->length).c_str());
 #if defined(LOCAL_CONNECT) || defined(BRIDGE)
     if (message->message[2] == id || message->message[2] == 0xff)

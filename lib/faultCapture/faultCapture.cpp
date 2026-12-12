@@ -9,21 +9,32 @@
 #if defined(DIAG_FAULT_CAPTURE)
 #include <ArduinoJson.h>
 #include <esp_freertos_hooks.h>
+#include <esp_rom_crc.h>
+#include <stddef.h>
 
 #include "faultWdtWatch.h"
 
 /** Bump when RTC ring layout changes (invalidates prior slow-memory contents). */
-#define FAULT_MAGIC 0xFA914CA9u
-#define FAULT_LINES 16
-#define FAULT_MSG_MAX 80
+#define FAULT_MAGIC 0xFA914CAAu
+#define FAULT_LINES 14
+#define FAULT_MSG_MAX 76
 
 #define FAULT_ABORT_MAGIC 0xA601EE01u
 #define FAULT_INGRESS_MAGIC 0xB266DC01u
 
+#define FAULT_TWDT_MAGIC 0x7D7C0001u
+#define FAULT_TWDT_NAME_MAX 16 // configMAX_TASK_NAME_LEN
+#define FAULT_TWDT_AGE_NEVER 0xFFFFFFFFu
+
+/** Consecutive identical messages within one boot share an entry: first/last time plus a count. */
 typedef struct
 {
   uint32_t uptimeMs;
   uint32_t wallUnix;
+  uint32_t lastUptimeMs;
+  uint32_t lastWallUnix;
+  uint16_t count;
+  uint16_t check; // over the rest of the entry; catches RTC data left by a build with another layout
   char msg[FAULT_MSG_MAX];
 } FaultCaptureEntry;
 
@@ -35,17 +46,35 @@ typedef struct
   FaultCaptureEntry lines[FAULT_LINES];
 } FaultCaptureRing;
 
+/**
+ * Most recent TASK_WDT reboot. Kept outside the ring so later bridge errors cannot push it out;
+ * replaced by the next TASK_WDT reboot, lost on power-off.
+ */
+typedef struct
+{
+  uint32_t crashUptimeMs; // written by the TWDT interrupt, so not covered by `check`
+  uint32_t wallUnix;      // clock at the following boot; 0 = not set
+  uint32_t reboots;       // TASK_WDT reboots since power-on
+  uint32_t reserved;      // keeps this block the same total size as in 2.31.0 so later RTC data survives OTA
+  uint32_t beatAgeMs[FAULT_WDT_WATCH_COUNT];
+  char cpuTask[2][FAULT_TWDT_NAME_MAX];
+  uint32_t check;
+} FaultTwdtReport;
+
+RTC_NOINIT_ATTR static FaultTwdtReport s_twdtReport;
+
 RTC_NOINIT_ATTR static FaultCaptureRing s_fc;
+
+static portMUX_TYPE s_fcMux = portMUX_INITIALIZER_UNLOCKED;
+static bool s_fcValidated = false;
+/** Entries from an earlier boot are never extended: their uptimes are not comparable. */
+static bool s_fcAppendedThisBoot = false;
 
 RTC_NOINIT_ATTR static char s_abortRtc[128];
 RTC_NOINIT_ATTR static uint32_t s_abort_magic;
 
 RTC_NOINIT_ATTR static char s_lastIngress[96];
 RTC_NOINIT_ATTR static uint32_t s_ingress_magic;
-
-#define FAULT_TWDT_MAGIC 0x7D7C0001u
-#define FAULT_TWDT_NAME_MAX 16 // configMAX_TASK_NAME_LEN
-#define FAULT_TWDT_AGE_NEVER 0xFFFFFFFFu
 
 /** Raw snapshot taken in the TWDT interrupt; formatted into fault-log lines on the next boot. */
 typedef struct
@@ -98,6 +127,7 @@ extern "C" void esp_task_wdt_isr_user_handler(void)
   {
     faultTwdtCopyName(s_twdt.cpuTask[cpu], xTaskGetCurrentTaskHandleForCPU(cpu));
   }
+  s_twdtReport.crashUptimeMs = static_cast<uint32_t>(now * portTICK_PERIOD_MS);
   s_twdt.magic = FAULT_TWDT_MAGIC;
 }
 
@@ -111,6 +141,25 @@ static void faultTwdtFormatAge(char *out, size_t outLen, uint32_t ageMs)
   {
     snprintf(out, outLen, "%lums", static_cast<unsigned long>(ageMs));
   }
+}
+
+static uint32_t faultTwdtReportCheck()
+{
+  const size_t from = offsetof(FaultTwdtReport, wallUnix);
+  return esp_rom_crc32_le(FAULT_TWDT_MAGIC, reinterpret_cast<const uint8_t *>(&s_twdtReport) + from,
+                          offsetof(FaultTwdtReport, check) - from);
+}
+
+static uint32_t faultCaptureWallUnix();
+
+static void faultTwdtStoreReport()
+{
+  const uint32_t earlier = s_twdtReport.check == faultTwdtReportCheck() ? s_twdtReport.reboots : 0;
+  s_twdtReport.reboots = earlier + 1;
+  s_twdtReport.wallUnix = faultCaptureWallUnix();
+  memcpy(s_twdtReport.beatAgeMs, s_twdt.beatAgeMs, sizeof(s_twdtReport.beatAgeMs));
+  memcpy(s_twdtReport.cpuTask, s_twdt.cpuTask, sizeof(s_twdtReport.cpuTask));
+  s_twdtReport.check = faultTwdtReportCheck();
 }
 
 /** Two lines: heartbeat age per watched task (the stalled one is >= the TWDT timeout), then what each core was running. */
@@ -129,6 +178,7 @@ static void faultTwdtAppendSnapshot()
   faultTwdtFormatAge(idleAge, sizeof(idleAge), s_twdt.beatAgeMs[FAULT_WDT_IDLE0]);
   s_twdt.cpuTask[0][FAULT_TWDT_NAME_MAX - 1] = '\0';
   s_twdt.cpuTask[1][FAULT_TWDT_NAME_MAX - 1] = '\0';
+  faultTwdtStoreReport();
   faultCaptureAppendf("[fault] TWDT last beat: loop %s, async_tcp %s, idle0 %s", loopAge, tcpAge, idleAge);
   faultCaptureAppendf("[fault] TWDT running: cpu0 %s, cpu1 %s", s_twdt.cpuTask[0], s_twdt.cpuTask[1]);
 }
@@ -164,13 +214,50 @@ static const char *faultResetReasonName(esp_reset_reason_t r)
   }
 }
 
+static uint16_t faultEntryCheck(const FaultCaptureEntry &entry)
+{
+  uint32_t crc = esp_rom_crc32_le(FAULT_MAGIC, reinterpret_cast<const uint8_t *>(&entry),
+                                  offsetof(FaultCaptureEntry, check));
+  crc = esp_rom_crc32_le(crc, reinterpret_cast<const uint8_t *>(entry.msg), sizeof(entry.msg));
+  return static_cast<uint16_t>(crc ^ (crc >> 16));
+}
+
+/** `age` 0 = newest. Caller ensures age < s_fc.count. */
+static FaultCaptureEntry *faultEntryByAge(uint16_t age)
+{
+  return &s_fc.lines[(s_fc.head + FAULT_LINES - 1 - age) % FAULT_LINES];
+}
+
+static bool faultRingValid()
+{
+  if (s_fc.magic != FAULT_MAGIC || s_fc.head >= FAULT_LINES || s_fc.count > FAULT_LINES)
+  {
+    return false;
+  }
+  for (uint16_t age = 0; age < s_fc.count; age++)
+  {
+    const FaultCaptureEntry *entry = faultEntryByAge(age);
+    if (entry->check != faultEntryCheck(*entry))
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
 static void faultCaptureEnsureInit()
 {
-  if (s_fc.magic != FAULT_MAGIC)
+  portENTER_CRITICAL(&s_fcMux);
+  if (!s_fcValidated)
   {
-    memset(&s_fc, 0, sizeof(s_fc));
-    s_fc.magic = FAULT_MAGIC;
+    if (!faultRingValid())
+    {
+      memset(&s_fc, 0, sizeof(s_fc));
+      s_fc.magic = FAULT_MAGIC;
+    }
+    s_fcValidated = true;
   }
+  portEXIT_CRITICAL(&s_fcMux);
 }
 
 static uint32_t faultCaptureWallUnix()
@@ -285,18 +372,37 @@ void faultCaptureAppend(const char *line)
     return;
   }
   faultCaptureEnsureInit();
-  const char *msg = faultCaptureMessageText(line);
-  const uint16_t w = static_cast<uint16_t>(s_fc.head % FAULT_LINES);
-  FaultCaptureEntry *entry = &s_fc.lines[w];
-  entry->uptimeMs = millis();
-  entry->wallUnix = faultCaptureWallUnix();
-  strncpy(entry->msg, msg, FAULT_MSG_MAX - 1);
-  entry->msg[FAULT_MSG_MAX - 1] = '\0';
-  s_fc.head = static_cast<uint16_t>((s_fc.head + 1) % FAULT_LINES);
-  if (s_fc.count < FAULT_LINES)
+  FaultCaptureEntry next = {};
+  next.uptimeMs = next.lastUptimeMs = millis();
+  next.wallUnix = next.lastWallUnix = faultCaptureWallUnix();
+  next.count = 1;
+  strncpy(next.msg, faultCaptureMessageText(line), FAULT_MSG_MAX - 1);
+  next.check = faultEntryCheck(next);
+
+  // Called from loopTask and async_tcp.
+  portENTER_CRITICAL(&s_fcMux);
+  FaultCaptureEntry *newest = s_fc.count > 0 ? faultEntryByAge(0) : nullptr;
+  if (s_fcAppendedThisBoot && newest != nullptr && strcmp(newest->msg, next.msg) == 0)
   {
-    s_fc.count++;
+    newest->lastUptimeMs = next.lastUptimeMs;
+    newest->lastWallUnix = next.lastWallUnix;
+    if (newest->count < UINT16_MAX)
+    {
+      newest->count++;
+    }
+    newest->check = faultEntryCheck(*newest);
   }
+  else
+  {
+    s_fc.lines[s_fc.head] = next;
+    s_fc.head = static_cast<uint16_t>((s_fc.head + 1) % FAULT_LINES);
+    if (s_fc.count < FAULT_LINES)
+    {
+      s_fc.count++;
+    }
+    s_fcAppendedThisBoot = true;
+  }
+  portEXIT_CRITICAL(&s_fcMux);
 }
 
 void faultCaptureAppendf(const char *fmt, ...)
@@ -309,31 +415,80 @@ void faultCaptureAppendf(const char *fmt, ...)
   faultCaptureAppend(buf);
 }
 
+static void faultAddWallJson(JsonObject obj, const char *unixKey, const char *timeKey, uint32_t wallUnix)
+{
+  if (wallUnix == 0)
+  {
+    return;
+  }
+  obj[unixKey] = wallUnix;
+  char wallIso[20] = "";
+  faultCaptureFormatWallIso(wallUnix, wallIso, sizeof(wallIso));
+  if (wallIso[0] != '\0')
+  {
+    obj[timeKey] = wallIso;
+  }
+}
+
+static void faultAddBeatJson(JsonObject obj, const char *key, uint32_t ageMs)
+{
+  if (ageMs == FAULT_TWDT_AGE_NEVER)
+  {
+    obj[key] = nullptr;
+  }
+  else
+  {
+    obj[key] = ageMs;
+  }
+}
+
+static void faultAppendTwdtReportJson(JsonObject root)
+{
+  if (s_twdtReport.check != faultTwdtReportCheck())
+  {
+    root["lastTaskWdt"] = nullptr;
+    return;
+  }
+  JsonObject wdt = root.createNestedObject("lastTaskWdt");
+  wdt["reboots"] = s_twdtReport.reboots;
+  wdt["uptimeMs"] = s_twdtReport.crashUptimeMs;
+  faultAddWallJson(wdt, "wallUnix", "wallTime", s_twdtReport.wallUnix);
+  faultAddBeatJson(wdt, "loopMs", s_twdtReport.beatAgeMs[FAULT_WDT_LOOP]);
+  faultAddBeatJson(wdt, "asyncTcpMs", s_twdtReport.beatAgeMs[FAULT_WDT_ASYNC_TCP]);
+  faultAddBeatJson(wdt, "idle0Ms", s_twdtReport.beatAgeMs[FAULT_WDT_IDLE0]);
+  wdt["cpu0"] = s_twdtReport.cpuTask[0];
+  wdt["cpu1"] = s_twdtReport.cpuTask[1];
+}
+
 void faultCaptureAppendToJson(JsonObject root)
 {
   faultCaptureEnsureInit();
   root["deviceUptimeMs"] = millis();
+  faultAppendTwdtReportJson(root);
   JsonArray arr = root.createNestedArray("faultLog");
-  if (s_fc.count > 0)
+  for (uint16_t i = 0; i < FAULT_LINES; i++)
   {
-    const uint16_t start = static_cast<uint16_t>((s_fc.head + FAULT_LINES - s_fc.count) % FAULT_LINES);
-    for (uint16_t i = 0; i < s_fc.count; i++)
+    FaultCaptureEntry entry; // copied under the lock: async_tcp and loopTask keep appending
+    portENTER_CRITICAL(&s_fcMux);
+    const bool present = i < s_fc.count;
+    if (present)
     {
-      const uint16_t idx = static_cast<uint16_t>((start + i) % FAULT_LINES);
-      const FaultCaptureEntry *entry = &s_fc.lines[idx];
-      JsonObject item = arr.createNestedObject();
-      item["uptimeMs"] = entry->uptimeMs;
-      item["msg"] = entry->msg;
-      if (entry->wallUnix != 0)
-      {
-        item["wallUnix"] = entry->wallUnix;
-        char wallIso[20];
-        faultCaptureFormatWallIso(entry->wallUnix, wallIso, sizeof(wallIso));
-        if (wallIso[0] != '\0')
-        {
-          item["wallTime"] = wallIso;
-        }
-      }
+      entry = *faultEntryByAge(static_cast<uint16_t>(s_fc.count - 1 - i));
+    }
+    portEXIT_CRITICAL(&s_fcMux);
+    if (!present)
+    {
+      break;
+    }
+    JsonObject item = arr.createNestedObject();
+    item["uptimeMs"] = entry.uptimeMs;
+    item["msg"] = entry.msg; // non-const array: ArduinoJson copies it
+    faultAddWallJson(item, "wallUnix", "wallTime", entry.wallUnix);
+    if (entry.count > 1)
+    {
+      item["count"] = entry.count;
+      item["lastUptimeMs"] = entry.lastUptimeMs;
+      faultAddWallJson(item, "lastWallUnix", "lastWallTime", entry.lastWallUnix);
     }
   }
   if (s_ingress_magic == FAULT_INGRESS_MAGIC)
@@ -361,6 +516,7 @@ void faultCaptureAppendf(const char *fmt, ...)
 void faultCaptureAppendToJson(JsonObject root)
 {
   root["deviceUptimeMs"] = millis();
+  root["lastTaskWdt"] = nullptr;
   root.createNestedArray("faultLog");
   root["lastBridgeIngress"] = "";
 }
