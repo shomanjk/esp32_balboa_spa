@@ -249,6 +249,7 @@ static void spaWebHttpLivenessTick();
 /** Loopback GET /api/version — false when the local web stack cannot serve HTTP. */
 static bool spaWebHttpLivenessProbeOnce()
 {
+  FaultLoopStepScope step(FAULT_STEP_HTTP_PROBE);
   const IPAddress ip = WiFi.localIP();
   if (ip == IPAddress(0, 0, 0, 0))
   {
@@ -1593,6 +1594,7 @@ void spaWebServerSetup()
 
 void spaWebServerLoop()
 {
+  FaultLoopStepScope step(FAULT_STEP_WEB_SERVER);
   if (!serverSetup)
   {
     spaWebRegisterGet("/", handleStatus);

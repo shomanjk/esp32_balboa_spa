@@ -4,6 +4,8 @@
 #include <PubSubClient.h>
 #include <WiFi.h> // Add this line to include the WiFi library
 
+#include <faultWdtWatch.h>
+
 #include "../../src/config.h" // Default passwords and SSID
 
 #ifndef MQTT_SERVER
@@ -47,8 +49,28 @@
 extern String mqttTopic;
 extern unsigned long mqttLastReconnectAttempt;
 
+/** PubSubClient that marks its blocking calls for the task-watchdog report (faultWdtWatch.h). */
+class SpaMqttClient : public PubSubClient
+{
+public:
+  using PubSubClient::PubSubClient;
+
+  template <typename... Args>
+  boolean publish(Args... args)
+  {
+    FaultLoopStepScope step(FAULT_STEP_MQTT_PUBLISH);
+    return PubSubClient::publish(args...);
+  }
+  template <typename... Args>
+  boolean connect(Args... args)
+  {
+    FaultLoopStepScope step(FAULT_STEP_MQTT_CONNECT);
+    return PubSubClient::connect(args...);
+  }
+};
+
 extern WiFiClient wifiClient;
-extern PubSubClient mqtt;
+extern SpaMqttClient mqtt;
 
 void mqttModuleSetup();
 void mqttModuleLoop();

@@ -452,6 +452,7 @@ static void failConnectAttempt(unsigned long nowMs, const __FlashStringHelper *w
 
 void wifiModuleLoop()
 {
+  FaultLoopStepScope step(FAULT_STEP_WIFI);
   const unsigned long nowMs = millis();
 
   if (wifiDisconnectPending)

@@ -303,6 +303,7 @@ void spaScheduleFilterSettingsReadbackFollowup(uint8_t extraReads)
 
 void spaMessageLoop()
 {
+  FaultLoopStepScope step(FAULT_STEP_SPA_MESSAGE);
   // Drain a bounded backlog each pass. One-per-loop left spaReadQueue full while
   // the portal was busy, and each dropped frame leaked its allocation.
   unsigned drained = 0;

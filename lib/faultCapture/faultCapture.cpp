@@ -25,6 +25,7 @@
 #define FAULT_TWDT_MAGIC 0x7D7C0001u
 #define FAULT_TWDT_NAME_MAX 16 // configMAX_TASK_NAME_LEN
 #define FAULT_TWDT_AGE_NEVER 0xFFFFFFFFu
+#define FAULT_STEP_MS_MAX 0x00FFFFFFu
 
 /** Consecutive identical messages within one boot share an entry: first/last time plus a count. */
 typedef struct
@@ -52,10 +53,11 @@ typedef struct
  */
 typedef struct
 {
-  uint32_t crashUptimeMs; // written by the TWDT interrupt, so not covered by `check`
-  uint32_t wallUnix;      // clock at the following boot; 0 = not set
-  uint32_t reboots;       // TASK_WDT reboots since power-on
-  uint32_t reserved;      // keeps this block the same total size as in 2.31.0 so later RTC data survives OTA
+  // The first two are written by the TWDT interrupt, so `check` does not cover them.
+  uint32_t crashUptimeMs;
+  uint32_t loopStep; // FaultLoopStep in the top 8 bits, ms spent in it (saturating) below
+  uint32_t wallUnix; // clock at the following boot; 0 = not set
+  uint32_t reboots;  // TASK_WDT reboots since power-on
   uint32_t beatAgeMs[FAULT_WDT_WATCH_COUNT];
   char cpuTask[2][FAULT_TWDT_NAME_MAX];
   uint32_t check;
@@ -87,6 +89,19 @@ typedef struct
 RTC_NOINIT_ATTR static FaultTwdtSnapshot s_twdt;
 
 volatile TickType_t g_faultWdtBeatTick[FAULT_WDT_WATCH_COUNT] = {};
+
+volatile uint8_t g_faultLoopStep = FAULT_STEP_SETUP;
+volatile TickType_t g_faultLoopStepTick = 0;
+TaskHandle_t g_faultLoopTask = nullptr;
+
+static const char *faultLoopStepName(uint32_t step)
+{
+  static const char *const names[] = {
+      "other", "setup", "rs485", "wifi", "mqtt_loop", "mqtt_connect", "mqtt_publish",
+      "spa_client", "spa_message", "bridge", "bridge_send", "web_server", "http_probe"};
+  static_assert(sizeof(names) / sizeof(names[0]) == FAULT_STEP_COUNT, "name every FaultLoopStep");
+  return step < FAULT_STEP_COUNT ? names[step] : "?";
+}
 
 static bool faultWdtIdle0Hook()
 {
@@ -128,6 +143,9 @@ extern "C" void esp_task_wdt_isr_user_handler(void)
     faultTwdtCopyName(s_twdt.cpuTask[cpu], xTaskGetCurrentTaskHandleForCPU(cpu));
   }
   s_twdtReport.crashUptimeMs = static_cast<uint32_t>(now * portTICK_PERIOD_MS);
+  const uint32_t stepMs = static_cast<uint32_t>((now - g_faultLoopStepTick) * portTICK_PERIOD_MS);
+  s_twdtReport.loopStep = (static_cast<uint32_t>(g_faultLoopStep) << 24) |
+                          (stepMs < FAULT_STEP_MS_MAX ? stepMs : FAULT_STEP_MS_MAX);
   s_twdt.magic = FAULT_TWDT_MAGIC;
 }
 
@@ -162,7 +180,7 @@ static void faultTwdtStoreReport()
   s_twdtReport.check = faultTwdtReportCheck();
 }
 
-/** Two lines: heartbeat age per watched task (the stalled one is >= the TWDT timeout), then what each core was running. */
+/** Heartbeat age per watched task (the stalled one is >= the TWDT timeout), what each core was running, and loopTask's step. */
 static void faultTwdtAppendSnapshot()
 {
   if (s_twdt.magic != FAULT_TWDT_MAGIC)
@@ -181,6 +199,8 @@ static void faultTwdtAppendSnapshot()
   faultTwdtStoreReport();
   faultCaptureAppendf("[fault] TWDT last beat: loop %s, async_tcp %s, idle0 %s", loopAge, tcpAge, idleAge);
   faultCaptureAppendf("[fault] TWDT running: cpu0 %s, cpu1 %s", s_twdt.cpuTask[0], s_twdt.cpuTask[1]);
+  faultCaptureAppendf("[fault] TWDT loop step: %s for %lums", faultLoopStepName(s_twdtReport.loopStep >> 24),
+                      static_cast<unsigned long>(s_twdtReport.loopStep & FAULT_STEP_MS_MAX));
 }
 
 static const char *faultResetReasonName(esp_reset_reason_t r)
@@ -302,6 +322,7 @@ static const char *faultCaptureMessageText(const char *line)
 
 void faultCaptureInit()
 {
+  g_faultLoopTask = xTaskGetCurrentTaskHandle(); // setup() and loop() share a task
   faultCaptureEnsureInit();
   if (esp_register_freertos_idle_hook_for_cpu(faultWdtIdle0Hook, 0) != ESP_OK)
   {
@@ -458,6 +479,8 @@ static void faultAppendTwdtReportJson(JsonObject root)
   faultAddBeatJson(wdt, "idle0Ms", s_twdtReport.beatAgeMs[FAULT_WDT_IDLE0]);
   wdt["cpu0"] = s_twdtReport.cpuTask[0];
   wdt["cpu1"] = s_twdtReport.cpuTask[1];
+  wdt["loopStep"] = faultLoopStepName(s_twdtReport.loopStep >> 24);
+  wdt["loopStepMs"] = s_twdtReport.loopStep & FAULT_STEP_MS_MAX;
 }
 
 void faultCaptureAppendToJson(JsonObject root)

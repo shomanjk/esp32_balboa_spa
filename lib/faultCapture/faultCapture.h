@@ -17,7 +17,8 @@ void faultCaptureAppendf(const char *fmt, ...) __attribute__((format(printf, 1, 
  * Append oldest→newest faults into `root["faultLog"]` as objects:
  * `{ uptimeMs, msg, wallUnix?, wallTime?, count?, lastUptimeMs?, lastWallUnix?, lastWallTime? }`
  * (the last four only when consecutive identical messages were merged), plus `deviceUptimeMs`
- * for same-boot comparison and `lastTaskWdt` (most recent TASK_WDT reboot, or null).
+ * for same-boot comparison and `lastTaskWdt` (most recent TASK_WDT reboot with
+ * heartbeat ages and loopTask's step, or null).
  * Without DIAG_FAULT_CAPTURE: null `lastTaskWdt`, empty `faultLog`, empty `lastBridgeIngress`,
  * and `deviceUptimeMs`.
  */

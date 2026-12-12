@@ -28,7 +28,7 @@ bool parseClockPayload(const String &payload, uint8_t &hour24, uint8_t &minute);
 String gatewayClockPayload();
 
 WiFiClient wifiClient;
-PubSubClient mqtt(wifiClient);
+SpaMqttClient mqtt(wifiClient);
 String mqttTopic = "Spa/"; // root topic, gets appeanded with node mac address
 unsigned long mqttLastReconnectAttempt = 0;
 
@@ -83,6 +83,7 @@ void mqttModuleSetup()
 
 void mqttModuleLoop()
 {
+  FaultLoopStepScope step(FAULT_STEP_MQTT_LOOP);
   if (!mqtt.connected())
   {
     if (mqttLastReconnectAttempt == 0 || millis() - mqttLastReconnectAttempt >= MQTT_RECONNECT_INTERVAL_MS)
