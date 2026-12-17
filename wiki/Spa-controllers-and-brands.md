@@ -46,12 +46,12 @@ Every catalog row below uses one of these statuses:
 
 | Controller family | Region / notes | Gateway status | RS485 / harness notes | Field reports |
 |-------------------|----------------|----------------|----------------------|---------------|
-| **BP501** / **BP601** (501/601 line) | BP501 NA; BP601 EU/international; runtime models e.g. `MQBP501`, `MBP501UX` | **Verified** | [Physical layer](https://github.com/ccutrer/balboa_worldwide_app/wiki#physical-layer); BP501 maintainer report: [Molex `0451320403`](https://www.digikey.com/short/p5ctrr0m) on factory header — see [Hardware field notes · Parts](Hardware-field-notes#parts-that-worked-community) | [Hardware field notes · Reported setups](Hardware-field-notes#reported-setups) |
+| **BP501** / **BP601** (501/601 line) | BP501 NA; BP601 EU/international (e.g. **BP6013G1**); runtime models e.g. `MQBP501`, `MBP501UX` | **Verified** (BP501, BP6013G1) | [Physical layer](https://github.com/ccutrer/balboa_worldwide_app/wiki#physical-layer); BP501 maintainer report: [Molex `0451320403`](https://www.digikey.com/short/p5ctrr0m) on factory header — see [Hardware field notes · Parts](Hardware-field-notes#parts-that-worked-community) | [Hardware field notes · Reported setups](Hardware-field-notes#reported-setups) |
 | **BP2100** (incl. G0 variants) | Mid-tier line; upstream esp8266 era | **Likely** | [Physical layer](https://github.com/ccutrer/balboa_worldwide_app/wiki#physical-layer) | — |
 | **BP2000** (incl. G1) | BWA example `System Model: BP2000G1` | **Likely** | [Physical layer](https://github.com/ccutrer/balboa_worldwide_app/wiki#physical-layer) | — |
 | **BP7000** / **BP7** series | Common modern BP line | **Unknown** | [Physical layer](https://github.com/ccutrer/balboa_worldwide_app/wiki#physical-layer) | — |
 | **BP600** | Related to 601 line; NA/EU variants | **Unknown** | [Physical layer](https://github.com/ccutrer/balboa_worldwide_app/wiki#physical-layer) | — |
-| **BP100** / **BP200** | Older everyday line per BWG product history | **Unknown** | [Physical layer](https://github.com/ccutrer/balboa_worldwide_app/wiki#physical-layer) | — |
+| **BP100** / **BP200** | Older everyday line per BWG product history; reported variants **BP100G1**, **BP200UX** | **Verified** | [Physical layer](https://github.com/ccutrer/balboa_worldwide_app/wiki#physical-layer); BP100G1 report: RS485 on the pack's **J34** header | [Hardware field notes · Reported setups](Hardware-field-notes#reported-setups) |
 | **BP300** / **BP400** | Intermediate generations | **Unknown** | [Physical layer](https://github.com/ccutrer/balboa_worldwide_app/wiki#physical-layer) | — |
 | **BP500** (legacy, pre-501) | Distinct from BP501 naming | **Unknown** | [Physical layer](https://github.com/ccutrer/balboa_worldwide_app/wiki#physical-layer) | — |
 | **BP900** / **BP1000** | Older packs; still seen in retrofit listings | **Unknown** | [Physical layer](https://github.com/ccutrer/balboa_worldwide_app/wiki#physical-layer) | — |
@@ -60,7 +60,7 @@ Every catalog row below uses one of these statuses:
 | **BP3000** | Higher-capacity line | **Unknown** | [Physical layer](https://github.com/ccutrer/balboa_worldwide_app/wiki#physical-layer) | — |
 | **EL** / **GL** series (Balboa-labeled) | Older Balboa-branded packs — verify chip sticker | **Unknown** | [Physical layer](https://github.com/ccutrer/balboa_worldwide_app/wiki#physical-layer) | — |
 | **GS** / **VS** series | Pre-BP era; BP topsides do not imply GS compatibility | **Out of scope** | Not Balboa BP RS485 protocol | — |
-| **Wi-Fi module slot (0350-era)** | Accessory on some BP packs; not a pack family | **Unknown** | May already occupy RS485 channel **0x0A** — verify before adding a second client | — |
+| **Balboa Wi‑Fi module** (0350-era, ControlMySpa) | Accessory on some BP packs; not a pack family | **Verified** (alongside the gateway) | On a BP200UX, a ControlMySpa module and the gateway share the bus and the gateway is still assigned client id **0x0A**. Open bug: after a joint power-up the gateway may get no Clear To Send until it is restarted on its own — [#61](https://github.com/shomanjk/esp32_balboa_spa/issues/61) | [Hardware field notes · BP200UX row](Hardware-field-notes#reported-setups) |
 
 Add pack-specific connector or harness notes here only when sourced from a field report.
 
@@ -72,6 +72,7 @@ Many hot tub brands use Balboa control packs in **some** models. **Verify the pa
 
 | Brand | Example tub line | Typical controller | What to photograph | Reports |
 |-------|------------------|--------------------|--------------------|---------|
+| **AquaTerra** | **Huntley** | Reported Huntley: **Balboa BP100G1** — other AquaTerra models may differ | Pack label, agency model, topside part number | [Hardware field notes · BP100G1 row](Hardware-field-notes#reported-setups) |
 | **Divine Spas** | **Sinclair** | Maintainer Sinclair: **Balboa BP501** (`BP501-CL501X1-AS`) — other Divine models may differ | Pack label, agency model, topside part number | [Hardware field notes · BP501 row](Hardware-field-notes#reported-setups) |
 | **Jacuzzi** | — | Often Balboa BP series in many models — **verify label** | Pack label, agency model, topside part number | — |
 | **Hot Spring** (Watkins) | — | Often Balboa BP series in many models — **verify label** | Pack label, agency model, topside part number | — |
@@ -89,7 +90,7 @@ Many hot tub brands use Balboa control packs in **some** models. **Verify the pa
 | **LA Spas** | — | Often Balboa BP series in many models — **verify label** | Pack label, agency model, topside part number | — |
 | **Dimension One** | — | Often Balboa BP series in many models — **verify label** | Pack label, agency model, topside part number | — |
 
-**Tub model naming:** do not add arbitrary tub model numbers here unless there is a verified field report. **Sinclair** is listed because it maps to the maintainer’s verified BP501 setup.
+**Tub model naming:** do not add arbitrary tub model numbers here unless there is a verified field report. **Sinclair** and **Huntley** are listed because they map to verified field reports.
 
 ---
 

@@ -56,6 +56,36 @@ Detail: [Hardware targets — alternate RS485 (32/26 pins)](Hardware-targets#ato
 
 ---
 
+## Status reads fine but nothing is sent after a spa power cycle
+
+Symptom: the gateway is **powered from the spa**, both restarted together (breaker, GFCI trip, power cut), and afterwards status updates arrive but commands, the panel clock auto-sync, and filter writes never reach the tub. `/config` shows "Not received yet" for controller identity, equipment wiring, and panel preferences, and `GET /api/rs485` shows **`ctsCount` 0** with a growing write queue.
+
+**Cause:** open bug [#61](https://github.com/shomanjk/esp32_balboa_spa/issues/61). If the controller is still starting up when the gateway registers, the controller never grants it Clear To Send. Reported on a BP200UX that also has a ControlMySpa Wi‑Fi module on the bus.
+
+**Workaround:** restart only the gateway (`/restart` or the button on `/state`) once the spa is running. Commands work within seconds. A gateway powered from USB or a separate supply doesn't hit this, because it stays up when the spa restarts.
+
+---
+
+## Status shows an unexpected label on some packs
+
+Some packs send status values that other packs don't. These are known and handled:
+
+| Pack | What you see | Meaning |
+|------|--------------|---------|
+| BP6013G1 / TP500S, BP200UX | Init mode **Run pumps for temp** (was "Priming Mode" before v2.29.0) | The pump hasn't run for about an hour, so the water temperature is unknown. Clears when circulation starts. |
+| BP100G1 | `Unknown (0x18)` / `Unknown (0x10)` for a second or two while the setpoint is changed at the topside | Fixed in v2.29.0. |
+| BP200UX (reminders off) | **Maintenance reminder** for a few minutes after a spa power cycle | Init mode `0x03` with reminder byte `0x28` while the panel clock is unset; clears once the clock is set (auto-sync or panel). See [#45](https://github.com/shomanjk/esp32_balboa_spa/issues/45). |
+
+For any other `Unknown (0x..)`, open an Issue with the pack model and a raw status frame (`Spa/<gateway>/status/rawData` over MQTT, or the TCP bridge).
+
+---
+
+## Chip temperature looks high
+
+`/state` and `GET /api/diagnostics` report the ESP32's own die temperature (`chipTempC`), not the water or air temperature. On the **AtomS3 Lite (ESP32-S3)** the reading includes a per-chip factory offset (+16 °C on one board) and is labelled **Informational** since v2.30.1 ([#35](https://github.com/shomanjk/esp32_balboa_spa/issues/35)). Compare readings over time on the same board, not against other boards or fixed limits.
+
+---
+
 ## Wi‑Fi won’t connect
 
 1. **`config.h`** — Correct `WIFI_SSID` and `WIFI_PASSWORD` (rebuild after edits).

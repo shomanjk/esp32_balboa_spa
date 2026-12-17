@@ -9,6 +9,7 @@ Checklist for a first **tub-side** install (M5 Atom Lite + Atomic RS485 Base). F
 1. Read [ccutrer physical layer notes](https://github.com/ccutrer/balboa_worldwide_app/wiki#physical-layer) for **where to tap RS485** on your controller (A/B, ground reference, accessory power).
 2. **12 V / GND** on the M5 Atomic base are **not** the RS485 A/B pair — power the Atom per M5 docs; connect only the bus wires to the spa link.
 3. Bench testing with **USB 5 V** only is fine; verify frames before closing the spa cabinet.
+4. **Powering from the spa:** some community gateways take their power from the spa instead of USB. If yours does, it restarts whenever the spa does; see [Troubleshooting · nothing is sent after a spa power cycle](Troubleshooting-FAQ#status-reads-fine-but-nothing-is-sent-after-a-spa-power-cycle) (open bug [#61](https://github.com/shomanjk/esp32_balboa_spa/issues/61)).
 
 ---
 

@@ -12,8 +12,8 @@ This page lists **supported** boards (matching a checked-in PlatformIO **`[env:�
 |---------------|------------------------|----------------|--------|
 | Generic ESP32 dev board (tub-side RS485) | ESP32 · varies | **`ESP32usb`** (first USB), **`ESP32ota`** / **`ESP32prodOta`** (OTA) | **Supported** — pins in `config.h` |
 | **M5 Atom Lite** + Atomic RS485 Base | ESP32-PICO-D4 · 4 MB | `M5AtomLite-tub`, `M5AtomLite-tub-ota` | **Supported** — env pins **RX 22 / TX 19** ([README — M5 section](https://github.com/shomanjk/esp32_balboa_spa/blob/ESP32/README.md#m5-atom-lite--atomic-rs485-base-tub-side)) |
-| **M5 Atom Lite** + alternate RS485 ([Tail485](https://docs.m5stack.com/en/atom/tail485), [Unit RS485](https://docs.m5stack.com/en/unit/rs485), …) | ESP32-PICO-D4 · 4 MB | `M5AtomLite-tub` + **`#undef` / 32/26 in `config.h`** | **Alternate** — [32/26 wiring](#atom-lite--alternate-rs485-3226-pins); issue #31 unverified on v2.28+ |
-| **M5 AtomS3 Lite** + Atomic RS485 Base (**not** display AtomS3) | ESP32-S3FN8 · 8 MB | `M5AtomS3Lite-tub`, `M5AtomS3Lite-tub-ota` | **Bring-up** — env pins **RX 5 / TX 6**; RGB via FastLED GPIO **35** |
+| **M5 Atom Lite** + alternate RS485 ([Tail485](https://docs.m5stack.com/en/atom/tail485), [Unit RS485](https://docs.m5stack.com/en/unit/rs485), …) | ESP32-PICO-D4 · 4 MB | `M5AtomLite-tub` + **`#undef` / 32/26 in `config.h`** | **Alternate** — [32/26 wiring](#atom-lite--alternate-rs485-3226-pins); Tail485 field-tested on v2.28+ ([#31](https://github.com/shomanjk/esp32_balboa_spa/issues/31)) |
+| **M5 AtomS3 Lite** + Atomic RS485 Base (**not** display AtomS3) | ESP32-S3FN8 · 8 MB | `M5AtomS3Lite-tub`, `M5AtomS3Lite-tub-ota` | **Supported** — env pins **RX 5 / TX 6**; RGB via FastLED GPIO **35**. Field reports on BP200UX and BP100G1 ([Hardware field notes](Hardware-field-notes#reported-setups)); no CI compile job yet |
 | LilyGo T5 ePaper | ESP32-S3 · varies | `ESP32-epd47` | **Supported** (remote display; `REMOTE_CLIENT` + `spaEpaper`) |
 
 ---
@@ -54,7 +54,7 @@ Tail485 and Unit RS485 share the **same Atom Lite UART pins** (**G32 = RX**, **G
 2. **Unsafe pins** — default **GPIO 16/17** in `config-example.h` are PICO flash on Atom Lite. **Do not use them.** Immediate safe mode on 16/17 applies on **`M5AtomLite-tub`** (defines `M5_STATUS_LED_PIN=27`). On **`ESP32ota`** with 16/17, the pin guard is **not** compiled in and flash-pin UART may WDT/panic first.
 3. **Manual DE/RE from the Atom is not supported** — there is no `RS485_DIR_PIN` define, and **`AUTO_TX false` toggles the UART TX data pin**, not a separate direction GPIO. Use **`AUTO_TX true`** and treat the link as plain UART: **Atomic RS485 Base** and **Unit RS485** are auto-direction; **Tail485** exposes only TX/RX to the Atom (DE/RE handled on the Tail485 board — see M5 docs). If your module needs a **separate DE/RE line driven from an ESP32 GPIO**, that is **unsupported** unless firmware adds a direction-pin option.
 
-Community report (unverified on **v2.28+**): [Issue #31](https://github.com/shomanjk/esp32_balboa_spa/issues/31) — Atom Lite + **Tail485**; RS485 worked initially; web portal hung on firmware before **2.28** portal fixes. See [Hardware field notes](Hardware-field-notes).
+Community report: [Issue #31](https://github.com/shomanjk/esp32_balboa_spa/issues/31) — Atom Lite + **Tail485** at **32/26** with **`AUTO_TX true`**. The web portal hung on firmware before the **2.28** portal fixes; after upgrading, the reporter confirmed it runs reliably. No direction pin was needed. See [Hardware field notes](Hardware-field-notes).
 
 ---
 
@@ -86,7 +86,9 @@ Firmware version (/api/version):
 
 ## Bring-up: M5 AtomS3 Lite
 
-This target is the **[AtomS3 Lite](https://docs.m5stack.com/en/core/AtomS3%20Lite)** (SKU **C124**, no LCD) — **not** the [AtomS3](https://docs.m5stack.com/en/core/AtomS3) / AtomS3R display modules.
+This target is the **[AtomS3 Lite](https://docs.m5stack.com/en/core/AtomS3%20Lite)** (SKU **C124**, no LCD) — **not** the [AtomS3](https://docs.m5stack.com/en/core/AtomS3) / AtomS3R display modules. It started as a bring-up target and now runs on community tubs (BP200UX, BP100G1 — see [Hardware field notes](Hardware-field-notes#reported-setups)); the steps below still apply to a first install.
+
+**Chip temperature on S3:** `chipTempC` includes a per-chip factory calibration offset (+16 °C on one board) and is reported in whole degrees, so since v2.30.1 `/state` labels it **Informational** instead of Normal / Elevated / High / Critical ([#35](https://github.com/shomanjk/esp32_balboa_spa/issues/35)). A high reading on its own is not a fault.
 
 Official hardware docs:
 
