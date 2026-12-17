@@ -185,6 +185,13 @@ void mqttMessage(char *p_topic, byte *p_payload, unsigned int p_length)
     return;
   }
 
+  String suffix = topic.substring(cmdPrefix.length());
+  // cmd/result is our own output, delivered back to us by the cmd/# subscription.
+  if (suffix == "result")
+  {
+    return;
+  }
+
   String payload = "";
   for (unsigned int i = 0; i < p_length; i++)
   {
@@ -192,7 +199,6 @@ void mqttMessage(char *p_topic, byte *p_payload, unsigned int p_length)
   }
   payload.trim();
 
-  String suffix = topic.substring(cmdPrefix.length());
   SpaCommandResult result = {false, SPA_COMMAND_INVALID_ARGUMENT, "unsupported_command"};
   String target = suffix;
 
@@ -421,15 +427,37 @@ void mqttMessage(char *p_topic, byte *p_payload, unsigned int p_length)
 
 void publishCommandResult(const char *target, const String &value, const SpaCommandResult &result)
 {
-  StaticJsonDocument<256> doc;
+  // Echo at most RESULT_VALUE_MAX bytes of the command payload so long commands
+  // (e.g. cmd/filter JSON for both filters) still fit and get a result.
+  static const unsigned int RESULT_VALUE_MAX = 64;
+  String echoed = value;
+  bool truncated = false;
+  if (echoed.length() > RESULT_VALUE_MAX)
+  {
+    unsigned int cut = RESULT_VALUE_MAX;
+    // Do not split a UTF-8 sequence.
+    while (cut > 0 && (static_cast<uint8_t>(echoed[cut]) & 0xC0) == 0x80)
+    {
+      cut--;
+    }
+    echoed = echoed.substring(0, cut);
+    truncated = true;
+  }
+
+  StaticJsonDocument<512> doc;
   doc["target"] = target;
-  doc["value"] = value;
+  doc["value"] = echoed;
+  if (truncated)
+  {
+    doc["truncated"] = true;
+  }
   doc["accepted"] = result.accepted;
   doc["reason"] = result.reason;
-  char payload[256];
+  char payload[384];
   size_t n = serializeJson(doc, payload, sizeof(payload));
   if (n == 0 || n >= sizeof(payload))
   {
+    Log.warning(F("[MQTT]: cmd/result for %s dropped, %u bytes" CR), target, (unsigned)n);
     return;
   }
   mqtt.publish((mqttTopic + "cmd/result").c_str(), (const uint8_t *)payload, (unsigned int)n, false);
