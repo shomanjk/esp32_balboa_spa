@@ -392,7 +392,7 @@ void wifiModuleSetup()
           s.c_str() + 15);
 
   WiFi.mode(WIFI_STA);
-#ifdef BALBOA_OUI_MAC
+#if BALBOA_OUI_MAC
   {
     // Experimental: present a Balboa-OUI STA MAC so Home Assistant's built-in Balboa integration
     // DHCP-discovers the gateway (manifest matcher `001527*`). Identity (gatewayName, MQTT ids) stays on eFuse MAC.

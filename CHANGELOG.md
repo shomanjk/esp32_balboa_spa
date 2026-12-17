@@ -8,6 +8,10 @@ where version numbers are used.
 
 ## [Unreleased]
 
+### Changed
+
+- **`BALBOA_OUI_MAC` is on for new configs, off for existing ones** ([`lib/wifiModule/wifiModule.h`](lib/wifiModule/wifiModule.h), [`src/config-example.h`](src/config-example.h)): the flag is now a `0`/`1` value. [`config-example.h`](src/config-example.h) sets it to `1`; a `config.h` that omits it gets `0`, so upgrading installs keep their current Wi-Fi MAC. To opt in, add `#define BALBOA_OUI_MAC 1` to `config.h`. The gateway's on-air MAC then changes, so update any DHCP reservation or MAC filter; gateway name, MQTT ids and Home Assistant entities stay on the factory MAC.
+
 ## [2.31.0] - 2026-12-11
 
 ### Added

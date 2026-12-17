@@ -33,6 +33,14 @@
 #define OTA_PROGRESS_LOG_STEP_PERCENT 10
 #endif
 
+// Present a Balboa-OUI (00:15:27) Wi-Fi STA MAC so Home Assistant's Balboa integration can
+// DHCP-discover the gateway. Changes the on-air MAC (DHCP reservations / MAC filters stop matching);
+// gateway name, MQTT ids and SCI token stay on the factory MAC. config-example.h sets 1;
+// omitted in older config.h -> 0 (off), so existing installs change only if they opt in.
+#ifndef BALBOA_OUI_MAC
+#define BALBOA_OUI_MAC 0
+#endif
+
 // Optional: POSIX TZ rule with automatic daylight saving time, e.g. Sweden/Central Europe
 //   #define TIMEZONE_POSIX "CET-1CEST,M3.5.0,M10.5.0/3"
 // When defined it replaces GMT_OFFSET / DAYLIGHT_OFFSET (which stay a fixed offset all year).
