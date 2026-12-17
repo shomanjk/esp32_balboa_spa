@@ -22,6 +22,7 @@ where version numbers are used.
 
 ### Fixed
 
+- **Task-watchdog reboots when the MQTT connection stalls** ([`lib/mqttModule/mqttModule.cpp`](lib/mqttModule/mqttModule.cpp)): the Wi-Fi client waits up to 10 s for each send and then gives up without closing the connection, so on a stalled Wi-Fi link every following publish waited again, and one status update (about 50 publishes) passed the 60 s task watchdog. The first failed send now closes the connection, the remaining publishes are skipped, and the normal reconnect runs. A message too large for the MQTT buffer is still only skipped. `GET /api/mqtt` adds `sendFailDrops`; each drop adds a `MQTT send failed, connection dropped` `faultLog` entry. Bench-tested on an AtomS3 Lite with a broker that stops reading: before, a reboot about two minutes into the stall; after, one dropped connection, reconnects retried every 30 s, and normal publishing within 7 s of the broker recovering.
 - **Garbled `faultLog` entries after installing a build with a different RTC memory layout**: each entry now carries a checksum, and a ring that fails validation is cleared at boot. Existing entries are cleared once when updating to this version.
 
 ### Version bump

@@ -3495,6 +3495,7 @@ void handleMqtt(AsyncWebServerRequest *request)
   doc["haDiscoveryPrefix"] = MQTT_DISCOVERY_PREFIX;
   doc["haTempUnit"] = MQTT_HA_TEMP_UNIT;
   doc["reconnectIntervalMs"] = 30000;
+  doc["sendFailDrops"] = mqtt.sendFailDrops();
   doc["lastReconnectAttemptMs"] = mqttLastReconnectAttempt;
   if (mqttLastReconnectAttempt > 0 && millis() >= mqttLastReconnectAttempt)
   {

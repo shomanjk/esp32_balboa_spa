@@ -49,24 +49,37 @@
 extern String mqttTopic;
 extern unsigned long mqttLastReconnectAttempt;
 
-/** PubSubClient that marks its blocking calls for the task-watchdog report (faultWdtWatch.h). */
+/**
+ * PubSubClient that marks its blocking calls for the task-watchdog report (faultWdtWatch.h) and
+ * drops the connection after a failed send.
+ *
+ * WiFiClient::write waits up to 10 s for buffer space, then returns a short count but leaves the
+ * socket open. On a stalled Wi-Fi link every later publish waited another 10 s, and one status
+ * update (about 50 publishes) passed the 60 s task watchdog. Closing the socket makes the rest
+ * fail at once; mqttModuleLoop() reconnects.
+ */
 class SpaMqttClient : public PubSubClient
 {
 public:
-  using PubSubClient::PubSubClient;
+  explicit SpaMqttClient(WiFiClient &net) : PubSubClient(net), net_(net) {}
 
-  template <typename... Args>
-  boolean publish(Args... args)
-  {
-    FaultLoopStepScope step(FAULT_STEP_MQTT_PUBLISH);
-    return PubSubClient::publish(args...);
-  }
+  boolean publish(const char *topic, const char *payload);
+  boolean publish(const char *topic, const char *payload, boolean retained);
+  boolean publish(const char *topic, const uint8_t *payload, unsigned int plength);
+  boolean publish(const char *topic, const uint8_t *payload, unsigned int plength, boolean retained);
   template <typename... Args>
   boolean connect(Args... args)
   {
     FaultLoopStepScope step(FAULT_STEP_MQTT_CONNECT);
     return PubSubClient::connect(args...);
   }
+
+  /** Publishes dropped since boot because the connection was closed after a failed send. */
+  uint32_t sendFailDrops() const { return sendFailDrops_; }
+
+private:
+  WiFiClient &net_;
+  uint32_t sendFailDrops_ = 0;
 };
 
 extern WiFiClient wifiClient;
