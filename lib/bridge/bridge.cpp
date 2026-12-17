@@ -9,6 +9,7 @@
 #include <rs485.h>
 #include <cacheRead.h>
 #include <faultCapture.h>
+#include <faultWdtWatch.h>
 #include <diagBridgeLog.h>
 
 #include "bridge.h"
@@ -96,6 +97,7 @@ void bridgeSetup()
 
 void bridgeLoop()
 {
+  FaultLoopStepScope step(FAULT_STEP_BRIDGE);
 
   if (!bridgeStarted && WiFi.status() == WL_CONNECTED)
   {
@@ -265,6 +267,7 @@ void clientDataAvailable(void *r, AsyncClient *client, void *buffer, size_t leng
 
 void bridgeSend(CircularBuffer<uint8_t, BALBOA_MESSAGE_SIZE> &data)
 {
+  FaultLoopStepScope step(FAULT_STEP_BRIDGE_SEND);
   bool sent = false;
   for (int i = 0; i < MAX_BRIDGE_CLIENTS; i++)
   {
@@ -301,6 +304,7 @@ void bridgeSend(CircularBuffer<uint8_t, BALBOA_MESSAGE_SIZE> &data)
 
 void bridgeSend(uint8_t *message, int length)
 {
+  FaultLoopStepScope step(FAULT_STEP_BRIDGE_SEND);
   bool sent = false;
   for (int i = 0; i < MAX_BRIDGE_CLIENTS; i++)
   {

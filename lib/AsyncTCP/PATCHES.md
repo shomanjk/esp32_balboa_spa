@@ -37,3 +37,7 @@ the core without re-testing `docs` bench notes.
 - `_tcp_clear_events` is task-aware: on the async task it purges synchronously (prepending
   could self-deadlock); from any other task it hands the purge to the consumer via the CLEAR
   marker so queue rotation cannot race the consumer's dequeues.
+
+### 2026-12-11
+- `_async_service_task`: records a heartbeat (`faultWdtHeartbeat`, `lib/faultCapture/faultWdtWatch.h`)
+  beside its `esp_task_wdt_reset()`, for post-mortem diagnosis. No-op without `DIAG_FAULT_CAPTURE`.

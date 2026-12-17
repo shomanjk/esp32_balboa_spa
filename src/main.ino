@@ -7,6 +7,7 @@
 // Local Libraries
 #include <restartReason.h>
 #include <faultCapture.h>
+#include <faultWdtWatch.h>
 #include <wifiModule.h>
 #include <findSpa.h>
 #include <spaCommunication.h>
@@ -147,10 +148,15 @@ void setup()
 
 void loop()
 {
+  FaultLoopStepScope loopStep(FAULT_STEP_OTHER);
   esp_task_wdt_reset();
+  faultWdtHeartbeat(FAULT_WDT_LOOP);
 #ifdef LOCAL_CLIENT
-  rs485Loop();
-  rs485BootSafetyTick();
+  {
+    FaultLoopStepScope step(FAULT_STEP_RS485);
+    rs485Loop();
+    rs485BootSafetyTick();
+  }
 #endif
 #ifdef spaEpaper
   spaEpaperLoop();
@@ -187,9 +193,9 @@ void loop()
   {
     mqttModuleLoop();
 #ifdef REMOTE_CLIENT
-    if (findSpaLoop())
     {
-      if (!spaCommunicationLoop(getSpaIP()))
+      FaultLoopStepScope step(FAULT_STEP_SPA_CLIENT);
+      if (findSpaLoop() && !spaCommunicationLoop(getSpaIP()))
       {
         Log.verbose(F("[Main]: spaCommunicationLoop failed, client disconnected" CR));
         resetSpaCount();

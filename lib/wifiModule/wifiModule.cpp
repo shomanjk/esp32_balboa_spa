@@ -14,6 +14,7 @@
 
 #include <spaCommunication.h>
 #include <restartReason.h>
+#include <faultWdtWatch.h>
 
 WiFiManager wifiManager;
 char gatewayName[20];
@@ -451,6 +452,7 @@ static void failConnectAttempt(unsigned long nowMs, const __FlashStringHelper *w
 
 void wifiModuleLoop()
 {
+  FaultLoopStepScope step(FAULT_STEP_WIFI);
   const unsigned long nowMs = millis();
 
   if (wifiDisconnectPending)
@@ -583,7 +585,8 @@ void otaSetup()
       lastOtaProgressLoggedPercent = progressPercent;
       Log.notice(F("[WiFi]: OTA Progress: %u%%" CR), progressPercent);
     }
-    esp_task_wdt_reset(); });
+    esp_task_wdt_reset();
+    faultWdtHeartbeat(FAULT_WDT_LOOP); });
   ArduinoOTA.onError([](ota_error_t error)
                      {
     Log.error(F("[WiFi]: OTA Error: %s (%d)" CR), otaErrorString(error), error);

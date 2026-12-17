@@ -249,6 +249,7 @@ static void spaWebHttpLivenessTick();
 /** Loopback GET /api/version — false when the local web stack cannot serve HTTP. */
 static bool spaWebHttpLivenessProbeOnce()
 {
+  FaultLoopStepScope step(FAULT_STEP_HTTP_PROBE);
   const IPAddress ip = WiFi.localIP();
   if (ip == IPAddress(0, 0, 0, 0))
   {
@@ -1593,6 +1594,7 @@ void spaWebServerSetup()
 
 void spaWebServerLoop()
 {
+  FaultLoopStepScope step(FAULT_STEP_WEB_SERVER);
   if (!serverSetup)
   {
     spaWebRegisterGet("/", handleStatus);
@@ -3493,6 +3495,7 @@ void handleMqtt(AsyncWebServerRequest *request)
   doc["haDiscoveryPrefix"] = MQTT_DISCOVERY_PREFIX;
   doc["haTempUnit"] = MQTT_HA_TEMP_UNIT;
   doc["reconnectIntervalMs"] = 30000;
+  doc["sendFailDrops"] = mqtt.sendFailDrops();
   doc["lastReconnectAttemptMs"] = mqttLastReconnectAttempt;
   if (mqttLastReconnectAttempt > 0 && millis() >= mqttLastReconnectAttempt)
   {

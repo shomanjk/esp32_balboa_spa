@@ -18,6 +18,7 @@
 #include "rs485.h"
 #include "bridge.h"
 #include <faultCapture.h>
+#include <faultWdtWatch.h>
 #include <diagBridgeLog.h>
 
 struct SpaFaultLogHistoryScan
@@ -302,6 +303,7 @@ void spaScheduleFilterSettingsReadbackFollowup(uint8_t extraReads)
 
 void spaMessageLoop()
 {
+  FaultLoopStepScope step(FAULT_STEP_SPA_MESSAGE);
   // Drain a bounded backlog each pass. One-per-loop left spaReadQueue full while
   // the portal was busy, and each dropped frame leaked its allocation.
   unsigned drained = 0;
@@ -318,6 +320,7 @@ void spaMessageLoop()
       continue;
     }
     esp_task_wdt_reset();
+    faultWdtHeartbeat(FAULT_WDT_LOOP);
     // Log.verbose(F("[Mess]: Queue Message Received: [%d]%s" CR), message->length, msgToString(message->message, message->length).c_str());
 #if defined(LOCAL_CONNECT) || defined(BRIDGE)
     if (message->message[2] == id || message->message[2] == 0xff)

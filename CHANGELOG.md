@@ -8,6 +8,27 @@ where version numbers are used.
 
 ## [Unreleased]
 
+## [2.31.0] - 2026-12-11
+
+### Added
+
+- **Task-watchdog fault log names the stalled task** ([`lib/faultCapture/faultCapture.cpp`](lib/faultCapture/faultCapture.cpp), [`lib/faultCapture/faultWdtWatch.h`](lib/faultCapture/faultWdtWatch.h)): after a `TASK_WDT` reboot, `GET /api/diagnostics` `faultLog` now carries two extra lines: `TWDT last beat: loop …ms, async_tcp …ms, idle0 …ms` (the task whose age is at or past the watchdog timeout, 60 s after spa ID assignment, is the one that hung) and `TWDT running: cpu0 …, cpu1 …`. Previously the only record was `abort() was called at PC 0x… on core 0`, which always decodes to the watchdog's own interrupt handler, and ESP-IDF printed the stuck-task list only on the USB serial port. The three watched tasks (Arduino `loopTask`, the `async_tcp` service task, core-0 idle) record a heartbeat next to their watchdog reset; the ESP-IDF `esp_task_wdt_isr_user_handler` hook copies the ages and running task names to RTC memory before the abort. Only in builds with **`DIAG_FAULT_CAPTURE`** (the `M5AtomLite-tub*` and `M5AtomS3Lite-tub*` envs). Adds a one-line heartbeat to the vendored AsyncTCP service loop.
+- **`lastTaskWdt` in `GET /api/diagnostics`**: the most recent `TASK_WDT` reboot (heartbeat ages, running tasks, uptime at the hang, reboot count since power-on) is kept outside the `faultLog` ring, so later bridge errors cannot push it out. `null` when there has been none.
+- **Task-watchdog report names the main-loop step** ([`lib/faultCapture/faultWdtWatch.h`](lib/faultCapture/faultWdtWatch.h)): `lastTaskWdt` adds `loopStep` (for example `mqtt_publish`, `bridge_send`, `web_server`) and `loopStepMs`, and `faultLog` gets a matching `TWDT loop step:` line, so a blocked main loop can be traced to one area.
+
+### Changed
+
+- **`faultLog` merges consecutive identical messages** ([`lib/faultCapture/faultCapture.cpp`](lib/faultCapture/faultCapture.cpp)): a run of the same message within one boot is one entry with `count`, `lastUptimeMs`, `lastWallUnix` and `lastWallTime`. A burst of `bridge timeout` lines (two per second) used to fill the whole ring. The ring holds 14 entries (was 16), and its appends are now locked because `loopTask` and `async_tcp` both write to it.
+
+### Fixed
+
+- **Task-watchdog reboots when the MQTT connection stalls** ([`lib/mqttModule/mqttModule.cpp`](lib/mqttModule/mqttModule.cpp)): the Wi-Fi client waits up to 10 s for each send and then gives up without closing the connection, so on a stalled Wi-Fi link every following publish waited again, and one status update (about 50 publishes) passed the 60 s task watchdog. The first failed send now closes the connection, the remaining publishes are skipped, and the normal reconnect runs. A message too large for the MQTT buffer is still only skipped. `GET /api/mqtt` adds `sendFailDrops`; each drop adds a `MQTT send failed, connection dropped` `faultLog` entry. Bench-tested on an AtomS3 Lite with a broker that stops reading: before, a reboot about two minutes into the stall; after, one dropped connection, reconnects retried every 30 s, and normal publishing within 7 s of the broker recovering.
+- **Garbled `faultLog` entries after installing a build with a different RTC memory layout**: each entry now carries a checksum, and a ring that fails validation is cleared at boot. Existing entries are cleared once when updating to this version.
+
+### Version bump
+
+- Firmware **`VERSION`** is **`2.31.0`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Minor bump: stalled-task capture for task-watchdog reboots. Not tagged.
+
 ## [2.30.1] - 2026-11-30
 
 ### Changed

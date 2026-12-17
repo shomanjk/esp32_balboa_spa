@@ -18,6 +18,7 @@
 #include <spaCommandDispatcher.h>
 #include <spaMessage.h>
 #include <spaMqttMessage.h>
+#include <faultCapture.h>
 
 // Local Functions
 void reconnect();
@@ -28,9 +29,57 @@ bool parseClockPayload(const String &payload, uint8_t &hour24, uint8_t &minute);
 String gatewayClockPayload();
 
 WiFiClient wifiClient;
-PubSubClient mqtt(wifiClient);
+SpaMqttClient mqtt(wifiClient);
 String mqttTopic = "Spa/"; // root topic, gets appeanded with node mac address
 unsigned long mqttLastReconnectAttempt = 0;
+
+boolean SpaMqttClient::publish(const char *topic, const char *payload)
+{
+  return publish(topic, payload, false);
+}
+
+boolean SpaMqttClient::publish(const char *topic, const char *payload, boolean retained)
+{
+  return publish(topic, reinterpret_cast<const uint8_t *>(payload),
+                 payload ? strnlen(payload, getBufferSize()) : 0, retained);
+}
+
+boolean SpaMqttClient::publish(const char *topic, const uint8_t *payload, unsigned int plength)
+{
+  return publish(topic, payload, plength, false);
+}
+
+boolean SpaMqttClient::publish(const char *topic, const uint8_t *payload, unsigned int plength, boolean retained)
+{
+  FaultLoopStepScope step(FAULT_STEP_MQTT_PUBLISH);
+  if (!connected())
+  {
+    return false;
+  }
+  if (PubSubClient::publish(topic, payload, plength, retained))
+  {
+    return true;
+  }
+  // PubSubClient also refuses, without sending, a message larger than its buffer. That is not a
+  // network failure, so keep the connection.
+  const size_t needed = MQTT_MAX_HEADER_SIZE + 2 + strnlen(topic, getBufferSize()) + plength;
+  if (needed > getBufferSize())
+  {
+    Log.warning(F("[MQTT]: %s not sent: %u bytes exceed the %u-byte buffer" CR), topic,
+                static_cast<unsigned>(needed), static_cast<unsigned>(getBufferSize()));
+    return false;
+  }
+  // The send timed out or failed. Close without an MQTT DISCONNECT: on a dead link that write
+  // would block another 10 s. The broker publishes the will (node/state OFF) when it notices.
+  sendFailDrops_++;
+  net_.stop();
+  Log.warning(F("[MQTT]: send to %s failed, dropped connection (%u since boot)" CR), topic,
+              static_cast<unsigned>(sendFailDrops_));
+#if defined(DIAG_FAULT_CAPTURE)
+  faultCaptureAppend("[fault] MQTT send failed, connection dropped");
+#endif
+  return false;
+}
 
 TickTwo sendStatus(nodeStateReport, 1.5 * 60 * 1000); // 5 minutes
 
@@ -83,6 +132,7 @@ void mqttModuleSetup()
 
 void mqttModuleLoop()
 {
+  FaultLoopStepScope step(FAULT_STEP_MQTT_LOOP);
   if (!mqtt.connected())
   {
     if (mqttLastReconnectAttempt == 0 || millis() - mqttLastReconnectAttempt >= MQTT_RECONNECT_INTERVAL_MS)
