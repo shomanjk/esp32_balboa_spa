@@ -8,6 +8,27 @@ where version numbers are used.
 
 ## [Unreleased]
 
+## [2.31.4] - 2026-12-18
+
+### Fixed
+
+- **The gateway re-registers when the spa never gives it Clear To Send** ([`lib/localRS485Communication/rs485.cpp`](lib/localRS485Communication/rs485.cpp), [#61](https://github.com/shomanjk/esp32_balboa_spa/issues/61)): the gateway announced itself to the controller once, with an unsolicited Existing Client Response on the first status frame. After a joint power-up with a long main-loop stall (a 6.3 s MQTT discovery publish on weak Wi-Fi), that frame was seconds old, the controller ignored the response, and the gateway read status but never sent anything again, for 19 hours in one report. It now re-sends the response when no Clear To Send has arrived for 5 s, backing off to 60 s, and registers only on a status frame that is not UART backlog left by a stall.
+- **Panel clock auto-sync confirms the change** ([`lib/spaMessage/spaCommandDispatcher.cpp`](lib/spaMessage/spaCommandDispatcher.cpp)): it recorded `synced` as soon as the set-time command was queued, even when the command never left the queue (#61). `panelClockAutoSync.lastBoot.action` in `GET /api/diagnostics` is now `queued` until a status frame shows the panel within the drift threshold, then `synced` (reason `confirmed_by_status`). If that does not happen within 60 s the command is re-sent once, and then the action is `unconfirmed`. `lastBoot` adds `sends`.
+- **UART receive buffer is 1024 bytes** (was the 256-byte default, about 22 ms of bus traffic), so short main-loop stalls no longer drop RS485 bytes.
+
+### Added
+
+- **`NO_CLEAR_TO_SEND` RS485 health** on `/state` and in `GET /api/rs485` when the spa id is set but no Clear To Send has arrived for 30 s, with a hint that writes are blocked. Previously this state showed as healthy.
+- **`GET /api/rs485`** adds `registerAttempts`, `lastRegisterMs`, `registerStaleSkips` and `rxBufferSize`. A re-registration also adds a `faultLog` entry on builds with `DIAG_FAULT_CAPTURE`.
+
+### Docs
+
+- README [Roadmap](README.md#roadmap): **RS485 off the main loop**.
+
+### Version bump
+
+- Firmware **`VERSION`** is **`2.31.4`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Patch bump: RS485 re-registration and auto-sync confirmation (#61). Not tagged.
+
 ## [2.31.1] - 2026-12-17
 
 ### Fixed
