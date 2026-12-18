@@ -59,8 +59,8 @@ void cacheRead(uint8_t *data, size_t length)
 
 #define cacheRecent(structure)                                                                                         \
   {                                                                                                                    \
-    unsigned long currentTime = getTime();                                                                             \
-    if (currentTime - (structure).lastUpdate < STALE_TIME * 2)                                                         \
+    /* millis()-based, like staleData(): wall clock is 0 until NTP syncs. */                                         \
+    if ((structure).lastUpdateMs != 0 && (millis() - (structure).lastUpdateMs) < (STALE_TIME) * 2 * 1000UL)          \
     {                                                                                                                  \
       bridgeSend((structure).rawData, (structure).rawDataLength);                                                      \
     }                                                                                                                  \

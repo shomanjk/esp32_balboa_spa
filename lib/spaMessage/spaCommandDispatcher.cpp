@@ -562,7 +562,7 @@ void overlayFilter2Json(JsonObjectConst f2, SpaFilterCycleSettings &out)
 
 bool spaFilterSettingsFromCache(SpaFilterCycleSettings &out)
 {
-  if (spaFilterSettingsData.lastUpdate == 0)
+  if (!spaDataReceived(spaFilterSettingsData))
   {
     return false;
   }
@@ -799,7 +799,7 @@ bool spaFilter2StageGranularMqtt(const String &subPath, const String &payload, S
   {
     return false;
   }
-  if (spaFilterSettingsData.lastUpdate == 0 || spaFilterSettingsData.filt2Enable)
+  if (!spaDataReceived(spaFilterSettingsData) || spaFilterSettingsData.filt2Enable)
   {
     return false; // not ready (normal path reports it) or filter 2 is on (write to the controller)
   }
@@ -870,7 +870,7 @@ SpaCommandResult spaSetFilterCycles(const SpaFilterCycleSettings &settings, SpaC
   {
     return {false, SPA_COMMAND_NOT_READY, "spa status not ready"};
   }
-  if (spaFilterSettingsData.lastUpdate == 0)
+  if (!spaDataReceived(spaFilterSettingsData))
   {
     return {false, SPA_COMMAND_NOT_READY, "filter_settings_not_ready"};
   }

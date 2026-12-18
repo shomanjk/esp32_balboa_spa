@@ -13,7 +13,21 @@
 #define STALE_TIME 60 * 60
 #define RETRY_TIME 10 * 60
 
-#define staleData(key) (key.lastUpdate == 0 || key.lastUpdate + STALE_TIME < getTime())
+// Receipt and freshness run on millis(), not wall clock: getTime() is 0 until NTP syncs, so a
+// frame parsed before the first sync stamped lastUpdate = 0, which every reader took to mean
+// "never received" until the next retry 10 minutes later (issue #65). lastUpdateMs is per boot
+// (spaMessageSetup() clears it on a warm reboot); lastUpdate (wall clock) stays for display/MQTT.
+// spaDataReceived() also accepts a non-zero lastUpdate so data cached in RTC memory before a warm
+// reboot still shows while it is re-requested.
+#define spaDataReceived(key) (key.lastUpdateMs != 0 || key.lastUpdate != 0)
+#define staleData(key) (key.lastUpdateMs == 0 || (millis() - key.lastUpdateMs) > (STALE_TIME)*1000UL)
+#define markDataReceived(key)                             \
+  do                                                      \
+  {                                                       \
+    key.lastUpdate = getTime();                           \
+    const unsigned long receivedMs_ = millis();           \
+    key.lastUpdateMs = receivedMs_ != 0 ? receivedMs_ : 1; \
+  } while (0)
 // Retry pacing runs on millis(), not wall clock: getTime() is 0 until NTP syncs, and a request
 // stamped during that window could never satisfy lastRequest + RETRY_TIME < 0 — one lost frame
 // froze that dataset until NTP appeared. Unsigned subtraction stays correct across millis()
@@ -127,6 +141,7 @@ struct SpaStatusData
 {
   uint8_t crc;
   unsigned long lastUpdate;
+  unsigned long lastUpdateMs; // millis() of last receipt this boot (0 = not this boot); before magicNumber so the layout shift reinits RTC_NOINIT data post-OTA
   u_int32_t magicNumber;
   uint8_t rawData[BALBOA_MESSAGE_SIZE];
   uint8_t rawDataLength;
@@ -195,6 +210,7 @@ struct SpaConfigurationData
   unsigned long lastUpdate;
   unsigned long lastRequest;
   unsigned long lastRequestMs; // millis() of last request (0 = never); before magicNumber so the layout shift reinits RTC_NOINIT data post-OTA
+  unsigned long lastUpdateMs;  // millis() of last receipt this boot (0 = not this boot)
   u_int32_t magicNumber;
   uint8_t rawData[BALBOA_MESSAGE_SIZE];
   uint8_t rawDataLength;
@@ -221,6 +237,7 @@ struct SpaFilterSettingsData
   unsigned long lastUpdate;
   unsigned long lastRequest;
   unsigned long lastRequestMs; // millis() of last request (0 = never); before magicNumber so the layout shift reinits RTC_NOINIT data post-OTA
+  unsigned long lastUpdateMs;  // millis() of last receipt this boot (0 = not this boot)
   u_int32_t magicNumber;
   uint8_t rawData[BALBOA_MESSAGE_SIZE];
   uint8_t rawDataLength;
@@ -242,6 +259,7 @@ struct SpaFaultLogData
   unsigned long lastUpdate;
   unsigned long lastRequest;
   unsigned long lastRequestMs; // millis() of last request (0 = never); before magicNumber so the layout shift reinits RTC_NOINIT data post-OTA
+  unsigned long lastUpdateMs;  // millis() of last receipt this boot (0 = not this boot)
   u_int32_t magicNumber;
   uint8_t rawData[BALBOA_MESSAGE_SIZE];
   uint8_t rawDataLength;
@@ -261,6 +279,7 @@ struct SpaInformationData
   unsigned long lastUpdate;
   unsigned long lastRequest;
   unsigned long lastRequestMs; // millis() of last request (0 = never); before magicNumber so the layout shift reinits RTC_NOINIT data post-OTA
+  unsigned long lastUpdateMs;  // millis() of last receipt this boot (0 = not this boot)
   u_int32_t magicNumber;
   uint8_t rawData[BALBOA_MESSAGE_SIZE];
   uint8_t rawDataLength;
@@ -279,6 +298,7 @@ struct WiFiModuleConfigurationData
   unsigned long lastUpdate;
   unsigned long lastRequest;
   unsigned long lastRequestMs; // millis() of last request (0 = never); before magicNumber so the layout shift reinits RTC_NOINIT data post-OTA
+  unsigned long lastUpdateMs;  // millis() of last receipt this boot (0 = not this boot)
   u_int32_t magicNumber;
 
   char macAddress[18];
@@ -290,6 +310,7 @@ struct SpaSettings0x04Data
   unsigned long lastUpdate;
   unsigned long lastRequest;
   unsigned long lastRequestMs; // millis() of last request (0 = never); before magicNumber so the layout shift reinits RTC_NOINIT data post-OTA
+  unsigned long lastUpdateMs;  // millis() of last receipt this boot (0 = not this boot)
   u_int32_t magicNumber;
   uint8_t rawData[BALBOA_MESSAGE_SIZE];
   uint8_t rawDataLength;
@@ -301,6 +322,7 @@ struct SpaPreferencesData
   unsigned long lastUpdate;
   unsigned long lastRequest;
   unsigned long lastRequestMs; // millis() of last request (0 = never); before magicNumber so the layout shift reinits RTC_NOINIT data post-OTA
+  unsigned long lastUpdateMs;  // millis() of last receipt this boot (0 = not this boot)
   u_int32_t magicNumber;
   uint8_t rawData[BALBOA_MESSAGE_SIZE];
   uint8_t rawDataLength;

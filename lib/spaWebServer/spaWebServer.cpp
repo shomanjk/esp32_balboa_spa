@@ -1829,11 +1829,15 @@ static String statusLastUpdateDisplayHtml(unsigned long epoch)
   return statusFormatEpochLocalHuman(t);
 }
 
+// ETag piece for one dataset: wall clock alone stays 0 until NTP syncs, so a frame received
+// before then would not change the tag and a browser could keep the "not received yet" page.
+#define spaEtagFreshness(key) (String(key.lastUpdate) + "." + String(key.lastUpdateMs))
+
 /** Seconds since last spa status frame was applied (gateway clock); 0 if unknown. */
 static unsigned long statusSnapshotAgeSec()
 {
   time_t now = getTime();
-  if (now <= 0 || spaStatusData.lastUpdate == 0)
+  if (now <= 0 || spaStatusData.lastUpdate == 0) // wall-clock age: needs a wall-clock stamp
   {
     return 0;
   }
@@ -1847,7 +1851,7 @@ static unsigned long statusSnapshotAgeSec()
 /** One-line subtitle: relative age + gateway-local time of last bus status apply. */
 static String statusSnapshotSubtitle()
 {
-  if (spaStatusData.lastUpdate == 0)
+  if (!spaDataReceived(spaStatusData))
   {
     return String("No spa status yet");
   }
@@ -1936,7 +1940,7 @@ static String statusGatewayLocalTimeHHMM()
 
 static bool statusSpaConfigReady()
 {
-  return spaConfigurationData.lastUpdate != 0;
+  return spaDataReceived(spaConfigurationData);
 }
 
 /** Configuration 0x2E: pump two-bit 0 = None (not installed). */
@@ -2190,7 +2194,7 @@ static void appendStatusControlCell(HtmlOut &html, const char *label, const char
 /** Spa status `tempScale`: 0 = Fahrenheit (1°F steps), 1 = Celsius (0.5°C steps). */
 static bool statusSpaTempReady()
 {
-  return spaStatusData.lastUpdate != 0;
+  return spaDataReceived(spaStatusData);
 }
 
 static String statusTempDegreeSuffixStr()
@@ -2601,7 +2605,7 @@ void handleStatus(AsyncWebServerRequest *request)
 
   html += F("<script src='/assets/portal-status.js?v=" VERSION "'></script>");
   html += "</div></main></div></body></html>";
-  String etag = String("W/\"status-") + String(VERSION) + "-" + String(BUILD) + "-" + String(spaStatusData.lastUpdate) + "-" + String(spaConfigurationData.lastUpdate) + "\"";
+  String etag = String("W/\"status-") + String(VERSION) + "-" + String(BUILD) + "-" + spaEtagFreshness(spaStatusData) + "-" + spaEtagFreshness(spaConfigurationData) + "\"";
   logPortalHtmlMissingGlobalCss(sawPortalCss, html.length(), "/status");
   const size_t statusOutLen = html.length();
   if (!wroteOpeningTag)
@@ -2783,7 +2787,7 @@ void handleConfig(AsyncWebServerRequest *request)
 
   html += "<section class='panel' id='cfg-equipment'><h1>Equipment wiring (configuration)</h1>";
   html += "<p class=\"chart-caption\" style=\"margin:0 0 10px 0\">For live state and controls, see <a href='/status'>Spa Status</a>.</p>";
-  if (spaConfigurationData.lastUpdate == 0)
+  if (!spaDataReceived(spaConfigurationData))
   {
     html += "<p style=\"margin:0\"><em>Configuration frame not available yet.</em></p>";
   }
@@ -2822,7 +2826,7 @@ void handleConfig(AsyncWebServerRequest *request)
   html += "<p class=\"chart-caption\" style=\"margin:0 0 10px 0\">Decoded from the spa <strong>Information</strong> response "
           "(Balboa message type <code>0x24</code>). Field meanings match "
           "<a href=\"https://github.com/ccutrer/balboa_worldwide_app/blob/main/doc/protocol.md\" target=\"_blank\" rel=\"noopener\">protocol.md — Information Response</a>.</p>";
-  if (spaInformationData.lastUpdate == 0)
+  if (!spaDataReceived(spaInformationData))
   {
     html += "<p style=\"margin:0\"><em>Not received yet.</em> The gateway requests this after startup; wait on RS485 or check "
             "<a href='/state'>ESP State</a> → Spa Data Freshness → Information.</p>";
@@ -2851,7 +2855,7 @@ void handleConfig(AsyncWebServerRequest *request)
     html += "<p class=\"chart-caption\" style=\"margin:0 0 10px 0\">Times use the spa panel clock time and format "
             "(<a href='/status'>configure on Spa Status</a>).</p>";
   }
-  if (spaFilterSettingsData.lastUpdate == 0)
+  if (!spaDataReceived(spaFilterSettingsData))
   {
     html += "<p style=\"margin:0\"><em>Filter settings not received yet — editing disabled until RS485 data is available.</em></p>";
   }
@@ -2885,12 +2889,12 @@ void handleConfig(AsyncWebServerRequest *request)
   }
   html += "<dl class=\"config-kv\">";
   html += "<div class=\"kv-row\"><dt>lastUpdate</dt><dd id='cfgFilterLastUpdate'>" + statusLastUpdateDisplayHtml(spaFilterSettingsData.lastUpdate) + "</dd></div>";
-  if (spaFilterSettingsData.lastUpdate != 0)
+  if (spaDataReceived(spaFilterSettingsData))
   {
     html += "<div class=\"kv-row\"><dt>Filter 2 enabled</dt><dd id='cfgFilter2Enabled'>" + String(spaFilterSettingsData.filt2Enable ? "yes" : "no") + "</dd></div>";
   }
   html += "</dl>";
-  if (spaFilterSettingsData.lastUpdate != 0)
+  if (spaDataReceived(spaFilterSettingsData))
   {
     html += "<details><summary><b>Raw filter-settings frame (hex)</b></summary><pre class=\"config-hex\" id='cfgFilterRawHex'>" +
             spaHexWordsUpper(spaFilterSettingsData.rawData, spaFilterSettingsData.rawDataLength, 48) + "</pre></details>";
@@ -2905,7 +2909,7 @@ void handleConfig(AsyncWebServerRequest *request)
   html += "<p style=\"margin:0 0 8px 0;font-size:14px\">Controls whether the topside panel shows scheduled messages "
           "(Clean Filter, Check pH, Change Water, etc.). This is the same <strong>Reminders</strong> setting on the spa settings menu.</p>";
   html += "<dl class=\"config-kv\" style=\"margin:0 0 10px 0\"><div class=\"kv-row\"><dt>Current</dt><dd id=\"cfgPrefsRemindersVal\">";
-  if (spaPreferencesData.lastUpdate == 0)
+  if (!spaDataReceived(spaPreferencesData))
   {
     html += "<em>Not received yet</em>";
   }
@@ -2916,24 +2920,24 @@ void handleConfig(AsyncWebServerRequest *request)
   html += "</dd></div></dl>";
   html += "<div class=\"config-backup-actions\" style=\"margin:0\">";
   html += "<button class=\"equip-btn\" type=\"button\" id=\"cfgPrefsRemindersOnBtn\"";
-  if (spaPreferencesData.lastUpdate == 0 || spaPreferencesRemindersEnabled(spaPreferencesData.reminders))
+  if (!spaDataReceived(spaPreferencesData) || spaPreferencesRemindersEnabled(spaPreferencesData.reminders))
   {
     html += " disabled";
   }
   html += ">Turn reminders on</button>";
   html += "<button class=\"equip-btn\" type=\"button\" id=\"cfgPrefsRemindersOffBtn\"";
-  if (spaPreferencesData.lastUpdate == 0 || !spaPreferencesRemindersEnabled(spaPreferencesData.reminders))
+  if (!spaDataReceived(spaPreferencesData) || !spaPreferencesRemindersEnabled(spaPreferencesData.reminders))
   {
     html += " disabled";
   }
   html += ">Turn reminders off</button></div>";
   html += "<p id=\"cfgPrefsRemindersStatus\" class=\"chart-caption\" style=\"margin:8px 0 0 0\">";
-  if (spaPreferencesData.lastUpdate == 0)
+  if (!spaDataReceived(spaPreferencesData))
   {
     html += "Waiting for preferences from the spa controller (requested automatically after connect).";
   }
   html += "</p></div>";
-  if (spaPreferencesData.lastUpdate == 0)
+  if (!spaDataReceived(spaPreferencesData))
   {
     html += "</section>";
   }
@@ -2964,7 +2968,7 @@ void handleConfig(AsyncWebServerRequest *request)
   html += "<p class=\"chart-caption\" style=\"margin:0 0 12px 0\">Historical events stored on the spa pack (Balboa fault log). "
           "This is not live equipment state on <a href='/status'>Spa Status</a>, and not the ESP gateway diagnostic ring on "
           "<a href='/state'>ESP State</a> / <code>GET /api/diagnostics</code> &rarr; <code>faultLog</code>.</p>";
-  if (spaFaultLogData.lastUpdate == 0)
+  if (!spaDataReceived(spaFaultLogData))
   {
     html += "<p style=\"margin:0\"><em>Latest event not received yet.</em> The gateway requests this after startup.</p>";
   }
@@ -3009,7 +3013,7 @@ void handleConfig(AsyncWebServerRequest *request)
   }
   html += "<details style=\"margin-top:12px\"><summary><b>Developer: undecoded settings (0x04)</b></summary>";
   html += "<p class=\"chart-caption\" style=\"margin:8px 0\">Raw Balboa settings sub-block; not decoded for display yet.</p>";
-  if (spaSettings0x04Data.lastUpdate == 0)
+  if (!spaDataReceived(spaSettings0x04Data))
   {
     html += "<p style=\"margin:0\"><em>Not received yet.</em></p>";
   }
@@ -3032,12 +3036,12 @@ void handleConfig(AsyncWebServerRequest *request)
   html += F("<script src='/assets/portal-config.js?v=" VERSION "'></script>");
 
   html += "</main></div></body></html>";
-  String etag = String("W/\"cfg-") + String(VERSION) + "-" + String(BUILD) + "-" + String(spaConfigurationData.lastUpdate) + "-" +
-              String(spaFilterSettingsData.lastUpdate) + "-" + String(spaFilterSettingsData.filt1Hour) + "-" +
+  String etag = String("W/\"cfg-") + String(VERSION) + "-" + String(BUILD) + "-" + spaEtagFreshness(spaConfigurationData) + "-" +
+              spaEtagFreshness(spaFilterSettingsData) + "-" + String(spaFilterSettingsData.filt1Hour) + "-" +
               String(spaFilterSettingsData.filt1Minute) + "-" + String(spaFilterSettingsData.filt2Enable) + "-" +
-              String(spaInformationData.lastUpdate) + "-" +
-              String(spaPreferencesData.lastUpdate) + "-" + String(spaSettings0x04Data.lastUpdate) + "-" +
-              String(spaFaultLogData.lastUpdate) + "\"";
+              spaEtagFreshness(spaInformationData) + "-" +
+              spaEtagFreshness(spaPreferencesData) + "-" + spaEtagFreshness(spaSettings0x04Data) + "-" +
+              spaEtagFreshness(spaFaultLogData) + "\"";
   logPortalHtmlMissingGlobalCss(sawPortalCss, html.length(), "/config");
   Log.verbose(F("[Web]: /config assembled len=%u slabs=%u freeHeap=%u maxAlloc=%u healthy=%u" CR),
               static_cast<unsigned>(html.length()), static_cast<unsigned>(html.slabCount()),
@@ -4473,7 +4477,7 @@ void handleConfigFaultLogHistoryPost(AsyncWebServerRequest *request)
     out["accepted"] = false;
     out["reason"] = "history_scan_active";
   }
-  else if (spaFaultLogData.lastUpdate == 0)
+  else if (!spaDataReceived(spaFaultLogData))
   {
     out["accepted"] = false;
     out["reason"] = "fault_log_not_ready";

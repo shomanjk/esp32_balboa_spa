@@ -100,7 +100,7 @@ void appendFailed(JsonObject report, const char *section, const char *reason)
 
 void spaConfigAppendFilterGetJson(JsonObject root)
 {
-  const bool ready = spaFilterSettingsData.lastUpdate != 0;
+  const bool ready = spaDataReceived(spaFilterSettingsData);
   root["ready"] = ready;
   root["lastUpdate"] = static_cast<long>(spaFilterSettingsData.lastUpdate);
   if (spaHasFreshStatus() && spaStatusData.time[0] != '\0')
@@ -122,7 +122,7 @@ void spaConfigAppendFilterGetJson(JsonObject root)
 
 void spaConfigAppendPreferencesGetJson(JsonObject root)
 {
-  const bool ready = spaPreferencesData.lastUpdate != 0;
+  const bool ready = spaDataReceived(spaPreferencesData);
   root["ready"] = ready;
   root["lastUpdate"] = static_cast<long>(spaPreferencesData.lastUpdate);
   root["reminders"] = spaPreferencesData.reminders;
@@ -186,7 +186,7 @@ void appendFaultLogHistoryEntriesJson(JsonObject root)
 
 void spaConfigAppendFaultLogGetJson(JsonObject root)
 {
-  const bool ready = spaFaultLogData.lastUpdate != 0;
+  const bool ready = spaDataReceived(spaFaultLogData);
   root["ready"] = ready;
   root["lastUpdate"] = static_cast<long>(spaFaultLogData.lastUpdate);
   if (!ready)
@@ -230,16 +230,16 @@ void spaConfigAppendExportJson(JsonObject root)
   }
 
   JsonObject readiness = root.createNestedObject("readiness");
-  readiness["filter"] = spaFilterSettingsData.lastUpdate != 0;
-  readiness["information"] = spaInformationData.lastUpdate != 0;
-  readiness["configuration"] = spaConfigurationData.lastUpdate != 0;
-  readiness["preferences"] = spaPreferencesData.lastUpdate != 0;
-  readiness["settings0x04"] = spaSettings0x04Data.lastUpdate != 0;
-  readiness["faultLog"] = spaFaultLogData.lastUpdate != 0;
-  readiness["status"] = spaStatusData.lastUpdate != 0;
+  readiness["filter"] = spaDataReceived(spaFilterSettingsData);
+  readiness["information"] = spaDataReceived(spaInformationData);
+  readiness["configuration"] = spaDataReceived(spaConfigurationData);
+  readiness["preferences"] = spaDataReceived(spaPreferencesData);
+  readiness["settings0x04"] = spaDataReceived(spaSettings0x04Data);
+  readiness["faultLog"] = spaDataReceived(spaFaultLogData);
+  readiness["status"] = spaDataReceived(spaStatusData);
 
   JsonObject writable = root.createNestedObject("writable");
-  if (spaFilterSettingsData.lastUpdate != 0)
+  if (spaDataReceived(spaFilterSettingsData))
   {
     JsonObject filter = writable.createNestedObject("filter");
     JsonObject f1 = filter.createNestedObject("filter1");
@@ -268,7 +268,7 @@ void spaConfigAppendExportJson(JsonObject root)
   }
 
   JsonObject snapshot = root.createNestedObject("snapshot");
-  if (spaInformationData.lastUpdate != 0)
+  if (spaDataReceived(spaInformationData))
   {
     JsonObject info = snapshot.createNestedObject("information");
     info["softwareID"] = trimField(spaInformationData.softwareID);
@@ -279,7 +279,7 @@ void spaConfigAppendExportJson(JsonObject root)
     info["heaterType"] = spaInformationData.heaterType;
     info["rawHex"] = rawFrameHexUpper(spaInformationData.rawData, spaInformationData.rawDataLength);
   }
-  if (spaConfigurationData.lastUpdate != 0)
+  if (spaDataReceived(spaConfigurationData))
   {
     JsonObject cfg = snapshot.createNestedObject("configuration");
     cfg["pump1"] = spaConfigurationData.pump1;
@@ -292,7 +292,7 @@ void spaConfigAppendExportJson(JsonObject root)
     cfg["light2"] = spaConfigurationData.light2;
     cfg["rawHex"] = rawFrameHexUpper(spaConfigurationData.rawData, spaConfigurationData.rawDataLength);
   }
-  if (spaPreferencesData.lastUpdate != 0)
+  if (spaDataReceived(spaPreferencesData))
   {
     JsonObject prefs = snapshot.createNestedObject("preferences");
     prefs["reminders"] = spaPreferencesData.reminders;
@@ -301,12 +301,12 @@ void spaConfigAppendExportJson(JsonObject root)
     prefs["cleanupCycle"] = spaPreferencesData.cleanupCycle;
     prefs["rawHex"] = rawFrameHexUpper(spaPreferencesData.rawData, spaPreferencesData.rawDataLength);
   }
-  if (spaSettings0x04Data.lastUpdate != 0)
+  if (spaDataReceived(spaSettings0x04Data))
   {
     JsonObject s04 = snapshot.createNestedObject("settings0x04");
     s04["rawHex"] = rawFrameHexUpper(spaSettings0x04Data.rawData, spaSettings0x04Data.rawDataLength);
   }
-  if (spaFaultLogData.lastUpdate != 0)
+  if (spaDataReceived(spaFaultLogData))
   {
     JsonObject fault = snapshot.createNestedObject("faultLog");
     fault["faultCode"] = spaFaultLogData.faultCode;
@@ -349,7 +349,7 @@ bool spaConfigImportFromJson(const JsonDocument &doc, JsonObject report, bool dr
   {
     snapInfo = doc["snapshot"]["information"];
   }
-  if (!snapInfo.isNull() && spaInformationData.lastUpdate != 0)
+  if (!snapInfo.isNull() && spaDataReceived(spaInformationData))
   {
     const String fileModel = snapInfo["model"] | "";
     const String fileSig = snapInfo["configurationSignature"] | "";
