@@ -910,6 +910,10 @@ static String rs485HealthLabel(const String &health)
   {
     return "UART deferred (waiting for Wi‑Fi/OTA)";
   }
+  if (health == "NO_CLEAR_TO_SEND")
+  {
+    return "No Clear To Send (writes blocked)";
+  }
   if (health == "RS485_SAFE_MODE")
   {
     return "RS485 safe mode";
@@ -930,6 +934,10 @@ static String rs485HealthColor(const String &health)
   if (health == "UART_DEFERRED")
   {
     return "#546e7a";
+  }
+  if (health == "NO_CLEAR_TO_SEND")
+  {
+    return "#ef6c00";
   }
   if (health == "RS485_SAFE_MODE")
   {
@@ -958,6 +966,10 @@ static String rs485HealthHint(const String &health)
   if (health == "UART_DEFERRED")
   {
     return "RS485 UART starts only after Wi‑Fi is up and ArduinoOTA is listening.";
+  }
+  if (health == "NO_CLEAR_TO_SEND")
+  {
+    return "Status is being read, but the controller is not giving the gateway a turn to send, so commands and requests wait in the queue. The gateway keeps re-registering; if this persists, restart the gateway.";
   }
   if (health == "RS485_SAFE_MODE")
   {
@@ -4131,6 +4143,10 @@ void handleRs485(AsyncWebServerRequest *request)
   doc["ctsCount"] = rs485CtsCount();
   doc["nextCtsArmCount"] = rs485NextCtsArmCount();
   doc["nextCtsFireCount"] = rs485NextCtsFireCount();
+  doc["registerAttempts"] = rs485RegisterAttempts();
+  doc["lastRegisterMs"] = rs485LastRegisterMs();
+  doc["registerStaleSkips"] = rs485RegisterStaleSkips();
+  doc["rxBufferSize"] = RS485_RX_BUFFER_SIZE;
   doc["health"] = rs485HealthCode();
   doc["uartBegun"] = rs485UartBegun();
   doc["rs485SafeMode"] = rs485SafeModeActive();

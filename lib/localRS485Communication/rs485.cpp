@@ -83,6 +83,18 @@ bool rs485NextCtsArmed = false;
 uint8_t rs485NextCtsFrame[BALBOA_MESSAGE_SIZE];
 int rs485NextCtsFrameLength = 0;
 
+// Registration (#61). The controller never asks 0x0A to register, so the gateway announces itself
+// with an unsolicited Existing Client Response. It used to send that once: if the controller missed
+// it (for example when it went out from a status frame read seconds late, after a long main-loop
+// stall), the gateway never got Clear To Send and every write sat in the queue until a restart.
+static uint32_t s_registerAttempts = 0;
+static uint32_t s_registerFirstAtMs = 0;
+static uint32_t s_registerLastAtMs = 0;
+static uint32_t s_registerRetryIntervalMs = RS485_REGISTER_RETRY_MIN_MS;
+static uint32_t s_registerStaleSkips = 0;
+static void rs485SendRegistration(uint32_t quietMs);
+static void rs485RegistrationTick();
+
 #ifndef TX485_Tx
 #define TX485_Tx 17
 #endif
@@ -484,13 +496,24 @@ void rs485ProcessByte(uint8_t x, uint8_t uartAvailable)
         Log.notice(F("[rs485]: Polarity auto-detect locked on %s mode after first valid frame" CR),
                    rs485ModeName(rs485PolarityInverted));
       }
+      // uartAvailable counts the bytes waiting as this frame's last byte was read: a large value
+      // means the frame is backlog from a main-loop stall, not what the bus is carrying now.
+      const bool freshFrame = uartAvailable <= RS485_FRESH_FRAME_MAX_BACKLOG;
       if (id == 0)
       {
-        if (Status_Update(spaMessage)) // This is hacky, but it appears to work
+        if (Status_Update(spaMessage) && !freshFrame)
+        {
+          if (s_registerStaleSkips++ == 0)
+          {
+            Log.notice(F("[rs485]: Delaying registration: status frame is UART backlog (%u bytes waiting)" CR),
+                       static_cast<unsigned>(uartAvailable));
+          }
+        }
+        else if (Status_Update(spaMessage)) // This is hacky, but it appears to work
         {
           id = WIFI_MODULE_ID;
           Log.verbose(F("[rs485]: Set SPA id 0x0A" CR));
-          sendExistingClientResponse(id);
+          rs485SendRegistration(0);
           // Shorter TWDT catches a stuck loop; spa silence uses rs485CheckSpaSilenceWatchdog().
           esp_task_wdt_init(RUNNING_WDT_TIMEOUT, true);
           Log.notice(F("[rs485]: Spa id assigned; loop TWDT %us, spa silence watchdog armed" CR),
@@ -525,6 +548,10 @@ void rs485ProcessByte(uint8_t x, uint8_t uartAvailable)
       }
       else if (For_Us_Message(spaMessage))
       {
+        if (freshFrame && Status_Update(spaMessage))
+        {
+          rs485RegistrationTick();
+        }
         SpaReadQueueMessage *messageToSend = new SpaReadQueueMessage;
         messageToSend->length = (spaMessage.size() < BALBOA_MESSAGE_SIZE ? spaMessage.size() : BALBOA_MESSAGE_SIZE);
         for (int i = 0; i < messageToSend->length; i++)
@@ -565,6 +592,7 @@ void rs485ClearToSend()
              static_cast<unsigned int>(uxQueueMessagesWaiting(spaWriteQueue)));
   rs485LastCtsAtMs = millis();
   rs485CtsSeenCount++;
+  s_registerRetryIntervalMs = RS485_REGISTER_RETRY_MIN_MS;
   if (rs485NextCtsArmed && rs485NextCtsFrameLength > 0)
   {
     for (int i = 0; i < rs485NextCtsFrameLength; i++)
@@ -613,6 +641,72 @@ uint32_t rs485LastCtsMs()
 uint32_t rs485CtsCount()
 {
   return rs485CtsSeenCount;
+}
+
+uint32_t rs485RegisterAttempts()
+{
+  return s_registerAttempts;
+}
+
+uint32_t rs485LastRegisterMs()
+{
+  return s_registerLastAtMs;
+}
+
+uint32_t rs485RegisterStaleSkips()
+{
+  return s_registerStaleSkips;
+}
+
+/** Milliseconds since the last Clear To Send, or since the first registration if none arrived yet. */
+static uint32_t rs485NoCtsAgeMs()
+{
+  const uint32_t ref = rs485LastCtsAtMs != 0 ? rs485LastCtsAtMs : s_registerFirstAtMs;
+  return ref == 0 ? 0 : millis() - ref;
+}
+
+static void rs485SendRegistration(uint32_t quietMs)
+{
+  const uint32_t now = millis();
+  if (s_registerFirstAtMs == 0)
+  {
+    s_registerFirstAtMs = now != 0 ? now : 1;
+  }
+  s_registerLastAtMs = now != 0 ? now : 1;
+  s_registerAttempts++;
+  sendExistingClientResponse(id);
+  if (s_registerAttempts > 1)
+  {
+    Log.notice(F("[rs485]: No Clear To Send for %u ms, re-sent Existing Client Response (attempt %u, next in %u ms)" CR),
+               quietMs, s_registerAttempts, s_registerRetryIntervalMs);
+  }
+}
+
+/** On a fresh status frame with the id set: re-register when Clear To Send has gone quiet. */
+static void rs485RegistrationTick()
+{
+  if (id != WIFI_MODULE_ID || s_registerLastAtMs == 0)
+  {
+    return;
+  }
+  const uint32_t now = millis();
+  const uint32_t sinceRegister = now - s_registerLastAtMs;
+  const uint32_t sinceCts = rs485LastCtsAtMs != 0 ? now - rs485LastCtsAtMs : sinceRegister;
+  const uint32_t quietMs = sinceCts < sinceRegister ? sinceCts : sinceRegister;
+  if (quietMs < s_registerRetryIntervalMs)
+  {
+    return;
+  }
+  s_registerRetryIntervalMs = s_registerRetryIntervalMs * 2 < RS485_REGISTER_RETRY_MAX_MS
+                                  ? s_registerRetryIntervalMs * 2
+                                  : RS485_REGISTER_RETRY_MAX_MS;
+#if defined(DIAG_FAULT_CAPTURE)
+  if (s_registerAttempts == 1)
+  {
+    faultCaptureAppend("[rs485] no Clear To Send after registration, re-registering");
+  }
+#endif
+  rs485SendRegistration(quietMs);
 }
 
 uint32_t rs485NextCtsArmCount()
@@ -763,6 +857,7 @@ void applyRs485Polarity(bool inverted)
   rs485Stats.polarityInverted = rs485PolarityInverted ? 1 : 0;
 
   RS485_SERIAL_PORT.end();
+  RS485_SERIAL_PORT.setRxBufferSize(RS485_RX_BUFFER_SIZE); // only takes effect between end() and begin()
   RS485_SERIAL_PORT.begin(RS485_BAUD_RATE, SERIAL_8N1, TX485_Rx, TX485_Tx);
 #if defined(ARDUINO_ARCH_ESP32)
   RS485_SERIAL_PORT.setRxInvert(rs485PolarityInverted);
@@ -804,6 +899,10 @@ const char *rs485HealthCode()
   if (rs485Stats.messagesToday == 0)
   {
     return "UART_BYTES_NO_VALID_FRAMES";
+  }
+  if (id == WIFI_MODULE_ID && rs485NoCtsAgeMs() >= RS485_NO_CTS_HEALTH_MS)
+  {
+    return "NO_CLEAR_TO_SEND";
   }
   return "VALID_FRAMES_OK";
 }
