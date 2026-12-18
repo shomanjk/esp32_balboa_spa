@@ -28,7 +28,7 @@ void publishCommandResult(const char *target, const String &value, const SpaComm
 bool parseClockPayload(const String &payload, uint8_t &hour24, uint8_t &minute);
 String gatewayClockPayload();
 
-WiFiClient wifiClient;
+SpaMqttNetClient wifiClient;
 SpaMqttClient mqtt(wifiClient);
 String mqttTopic = "Spa/"; // root topic, gets appeanded with node mac address
 unsigned long mqttLastReconnectAttempt = 0;
@@ -49,6 +49,20 @@ boolean SpaMqttClient::publish(const char *topic, const uint8_t *payload, unsign
   return publish(topic, payload, plength, false);
 }
 
+// The stall handling below assumes PubSubClient writes each packet in one WiFiClient::write call.
+#ifdef MQTT_MAX_TRANSFER_SIZE
+#error "SpaMqttClient's unsent-tail handling needs one write per packet; do not define MQTT_MAX_TRANSFER_SIZE"
+#endif
+
+// Retained topics whose loss after a stall is worth a reconnect: discovery configs and filter
+// settings, which are only sent on connect or when they change. node/state is retained too, but the
+// node report re-sends it every 90 s, so skipping one costs nothing.
+static bool retainedNeedsReconnect(const char *topic)
+{
+  const size_t rootLen = mqttTopic.length();
+  return !(strncmp(topic, mqttTopic.c_str(), rootLen) == 0 && strncmp(topic + rootLen, "node/", 5) == 0);
+}
+
 boolean SpaMqttClient::publish(const char *topic, const uint8_t *payload, unsigned int plength, boolean retained)
 {
   FaultLoopStepScope step(FAULT_STEP_MQTT_PUBLISH);
@@ -56,8 +70,21 @@ boolean SpaMqttClient::publish(const char *topic, const uint8_t *payload, unsign
   {
     return false;
   }
+  if (skipThisPass_)
+  {
+    sendStallSkips_++;
+    if (retained && retainedNeedsReconnect(topic))
+    {
+      // Skipping would lose the retained value until the next connect; reconnect to republish it.
+      return dropConnection(topic, "retained message skipped after a stall");
+    }
+    return false;
+  }
+  net_.clearLastWrite();
+  const unsigned long startMs = millis();
   if (PubSubClient::publish(topic, payload, plength, retained))
   {
+    stalled_ = false;
     return true;
   }
   // PubSubClient also refuses, without sending, a message larger than its buffer. That is not a
@@ -69,11 +96,107 @@ boolean SpaMqttClient::publish(const char *topic, const uint8_t *payload, unsign
                 static_cast<unsigned>(needed), static_cast<unsigned>(getBufferSize()));
     return false;
   }
-  // The send timed out or failed. Close without an MQTT DISCONNECT: on a dead link that write
-  // would block another 10 s. The broker publishes the will (node/state OFF) when it notices.
+  const unsigned long elapsedMs = millis() - startMs;
+  const size_t sent = net_.lastWriteSent();
+  const size_t requested = net_.lastWriteRequested();
+  Log.warning(F("[MQTT]: send to %s failed after %u ms, %u of %u bytes sent" CR), topic,
+              static_cast<unsigned>(elapsedMs), static_cast<unsigned>(sent), static_cast<unsigned>(requested));
+  if (requested == 0 || sent >= requested || !net_.connected())
+  {
+    // WiFiClient closed the socket itself after a socket error (or the write never started).
+    return dropConnection(topic, "socket closed");
+  }
+  if (stalled_)
+  {
+    return dropConnection(topic, "stalled again");
+  }
+  if (sent == 0 && retained && retainedNeedsReconnect(topic))
+  {
+    return dropConnection(topic, "retained message not sent");
+  }
+  if (sent > 0)
+  {
+    // Part of the packet is on the wire. Keep the rest (PubSubClient reuses its buffer) and
+    // finish it before anything else is written.
+    const size_t tailLen = requested - sent;
+    pendingTail_ = static_cast<uint8_t *>(malloc(tailLen));
+    if (pendingTail_ == nullptr || net_.lastWriteBuf() == nullptr)
+    {
+      return dropConnection(topic, "no memory for the unsent tail");
+    }
+    memcpy(pendingTail_, net_.lastWriteBuf() + sent, tailLen);
+    pendingTailLen_ = tailLen;
+  }
+  stalled_ = true;
+  skipThisPass_ = true;
+  sendStalls_++;
+  Log.warning(F("[MQTT]: send stalled, keeping connection and skipping this pass (%u stalls since boot)" CR),
+              static_cast<unsigned>(sendStalls_));
+#if defined(DIAG_FAULT_CAPTURE)
+  faultCaptureAppend("[fault] MQTT send stalled, connection kept");
+#endif
+  return false;
+}
+
+void SpaMqttClient::startSendPass()
+{
+  if (pendingTail_ != nullptr)
+  {
+    FaultLoopStepScope step(FAULT_STEP_MQTT_PUBLISH);
+    if (!PubSubClient::connected())
+    {
+      clearPendingTail();
+    }
+    else
+    {
+      const unsigned long startMs = millis();
+      const size_t len = pendingTailLen_;
+      const size_t sent = net_.write(pendingTail_, len);
+      if (sent != len)
+      {
+        Log.warning(F("[MQTT]: unsent tail still stuck after %u ms, %u of %u bytes sent" CR),
+                    static_cast<unsigned>(millis() - startMs), static_cast<unsigned>(sent),
+                    static_cast<unsigned>(len));
+        dropConnection("(unsent tail)", "stalled again");
+        return;
+      }
+      clearPendingTail();
+      sendTailsFinished_++;
+      stalled_ = false;
+      Log.notice(F("[MQTT]: finished half-sent packet after a stall (%u bytes, %u ms)" CR),
+                 static_cast<unsigned>(len), static_cast<unsigned>(millis() - startMs));
+    }
+  }
+  skipThisPass_ = false;
+}
+
+boolean SpaMqttClient::loop()
+{
+  if (pendingTail_ != nullptr)
+  {
+    // A keepalive ping now would land inside the half-sent packet.
+    return PubSubClient::connected();
+  }
+  return PubSubClient::loop();
+}
+
+void SpaMqttClient::clearPendingTail()
+{
+  free(pendingTail_);
+  pendingTail_ = nullptr;
+  pendingTailLen_ = 0;
+}
+
+boolean SpaMqttClient::dropConnection(const char *topic, const char *why)
+{
+  // Close without an MQTT DISCONNECT: on a dead link that write would block another 10 s. The
+  // broker publishes the will (node/state OFF) when it notices.
   sendFailDrops_++;
+  stalled_ = false;
+  skipThisPass_ = false;
+  clearPendingTail();
   net_.stop();
-  Log.warning(F("[MQTT]: send to %s failed, dropped connection (%u since boot)" CR), topic,
+  Log.warning(F("[MQTT]: send to %s failed (%s), dropped connection (%u since boot)" CR), topic, why,
               static_cast<unsigned>(sendFailDrops_));
 #if defined(DIAG_FAULT_CAPTURE)
   faultCaptureAppend("[fault] MQTT send failed, connection dropped");
@@ -142,6 +265,7 @@ void mqttModuleLoop()
     }
     return;
   }
+  mqtt.startSendPass();
   sendStatus.update();
   mqtt.loop();
 }

@@ -3496,6 +3496,9 @@ void handleMqtt(AsyncWebServerRequest *request)
   doc["haTempUnit"] = MQTT_HA_TEMP_UNIT;
   doc["reconnectIntervalMs"] = 30000;
   doc["sendFailDrops"] = mqtt.sendFailDrops();
+  doc["sendStalls"] = mqtt.sendStalls();
+  doc["sendStallSkips"] = mqtt.sendStallSkips();
+  doc["sendTailsFinished"] = mqtt.sendTailsFinished();
   doc["lastReconnectAttemptMs"] = mqttLastReconnectAttempt;
   if (mqttLastReconnectAttempt > 0 && millis() >= mqttLastReconnectAttempt)
   {

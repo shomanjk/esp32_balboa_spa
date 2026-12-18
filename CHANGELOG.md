@@ -8,6 +8,16 @@ where version numbers are used.
 
 ## [Unreleased]
 
+## [2.31.2] - 2026-12-18
+
+### Fixed
+
+- **Home Assistant shows the gateway offline after short Wi-Fi stalls** ([`lib/mqttModule/mqttModule.cpp`](lib/mqttModule/mqttModule.cpp)): since 2.31.0 the first failed MQTT send closed the connection, so the broker published `node/state` `OFF` and Home Assistant marked the device unavailable. A spa gateway at −71 dBm did this 46 times in 11 hours. A failed send now keeps the connection and skips the rest of that main-loop pass. If part of the packet already went out, the unsent rest is kept and written first on the next pass, so the MQTT stream stays intact. The connection is still dropped (and the will published) when the next pass stalls again, the socket has failed, or a retained message that is only sent on connect or change (discovery config, filter settings) would be lost; reconnecting republishes those. The periodic retained `node/state` is exempt, since the node report re-sends it every 90 s. A pass still blocks at most about 10 s per stalled write, well inside the 60 s task watchdog. `GET /api/mqtt` adds `sendStalls`, `sendStallSkips` and `sendTailsFinished`; each kept stall adds a `MQTT send stalled, connection kept` `faultLog` entry. Bench-tested on an AtomS3 Lite against a broker that stops reading while the gateway publishes about 15 messages a second: 13 s and 30 s stalls (one during the discovery burst) kept the connection with no reconnect, a 60 s stall dropped it 20 s in and reconnected, and no packet arrived corrupted. The half-sent packet path did not trigger on the bench, because lwIP only reports the socket writable with about 2.9 KB free, so only packets larger than that (big discovery configs) can be cut.
+
+### Version bump
+
+- Firmware **`VERSION`** is **`2.31.2`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Patch bump: MQTT connection kept through short Wi-Fi stalls. Not tagged.
+
 ## [2.31.1] - 2026-12-17
 
 ### Fixed
