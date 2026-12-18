@@ -8,6 +8,22 @@ where version numbers are used.
 
 ## [Unreleased]
 
+## [2.32.0] - 2026-12-17
+
+### Added
+
+- **Optional Balboa-OUI Wi-Fi MAC (`BALBOA_OUI_MAC`)** ([`lib/wifiModule/wifiModule.cpp`](lib/wifiModule/wifiModule.cpp), [`src/config-example.h`](src/config-example.h)): sets the gateway's Wi-Fi MAC to `00:15:27` (Balboa's OUI) plus the last three bytes of its factory MAC, so Home Assistant's built-in Balboa integration finds the gateway through DHCP discovery. [`config-example.h`](src/config-example.h) sets it to `1`; a `config.h` that omits it gets `0`, so upgrading installs keep their current Wi-Fi MAC. To opt in, add `#define BALBOA_OUI_MAC 1` to `config.h`. The router then sees a new MAC, so update any DHCP reservation or MAC filter. If you add the Balboa integration, consider `MQTT_HA_DISCOVERY 0` to avoid duplicate spa entities in Home Assistant.
+
+### Changed
+
+- **Each gateway reports its own Balboa identity** ([`lib/bridge/bridge.cpp`](lib/bridge/bridge.cpp), [`lib/spaMessage/balboa.h`](lib/spaMessage/balboa.h)): the module identification reply (`0x94`) and the discovery replies are built from the device's MAC (`00:15:27` + its last three bytes) instead of one hardcoded frame that every gateway shared, and always answer as module `0x0A`.
+- **Gateway name, MQTT ids and the SCI token stay on the factory MAC** ([`lib/wifiModule/wifiModule.cpp`](lib/wifiModule/wifiModule.cpp)): read from eFuse via `gatewayIdentityMac()`, so they do not change when `BALBOA_OUI_MAC` changes the Wi-Fi MAC. Home Assistant entities keep their ids.
+- **Bridge listener starts at boot** ([`lib/bridge/bridge.cpp`](lib/bridge/bridge.cpp)): the TCP server on port 4257 opens at boot, before Wi-Fi has an address. Home Assistant's Balboa integration connects as soon as it sees the gateway's DHCP request and does not retry; starting the listener later in the loop lost that race (connection refused).
+
+### Version bump
+
+- Firmware **`VERSION`** is **`2.32.0`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Minor bump: optional Balboa-OUI MAC and per-device Balboa identity. Not tagged.
+
 ## [2.31.0] - 2026-12-11
 
 ### Added

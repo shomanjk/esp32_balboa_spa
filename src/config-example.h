@@ -71,6 +71,14 @@
 #define AUTO_SYNC_PANEL_CLOCK 1
 // #define AUTO_SYNC_PANEL_CLOCK_THRESHOLD_MIN 2
 
+// Present a Balboa-OUI Wi-Fi MAC (00:15:27 + last three bytes of the factory MAC) so Home Assistant's
+// built-in Balboa integration DHCP-discovers the gateway. The router sees a new MAC: DHCP reservations
+// and MAC filters keyed to the old one stop matching. Gateway name and MQTT ids are unchanged.
+// If you add Home Assistant's Balboa integration, consider #define MQTT_HA_DISCOVERY 0 (above) to
+// avoid duplicate spa entities; MQTT topics and cmd/ commands keep working either way.
+// Set to 0 to disable. Omitted in older config.h → off.
+#define BALBOA_OUI_MAC 1
+
 // Used by LOCAL_CLIENT — UART2 pins for TTL side of RS485 transceiver (see README).
 //
 // Pin ownership:

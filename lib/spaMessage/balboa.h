@@ -90,38 +90,7 @@ Settings Code	Name	Subsequent Arguments	Response
 
 #define For_Us_Message(Q_in) (Q_in[2] == id || Q_in[2] == 0xFF)
 
-#define WiFi_Module_Configuration_Response(Q_out) \
-  Q_out.push(0x7E);                               \
-  Q_out.push(0x1D);                               \
-  Q_out.push(0x0A);                               \
-  Q_out.push(0xBF);                               \
-  Q_out.push(0x94);                               \
-  Q_out.push(0x02);                               \
-  Q_out.push(0x14);                               \
-  Q_out.push(0x80);                               \
-  Q_out.push(0x00);                               \
-  Q_out.push(0x15);                               \
-  Q_out.push(0x27);                               \
-  Q_out.push(0x3F);                               \
-  Q_out.push(0x9B);                               \
-  Q_out.push(0x95);                               \
-  Q_out.push(0x00);                               \
-  Q_out.push(0x00);                               \
-  Q_out.push(0x00);                               \
-  Q_out.push(0x00);                               \
-  Q_out.push(0x00);                               \
-  Q_out.push(0x00);                               \
-  Q_out.push(0x00);                               \
-  Q_out.push(0x00);                               \
-  Q_out.push(0x15);                               \
-  Q_out.push(0x27);                               \
-  Q_out.push(0xFF);                               \
-  Q_out.push(0xFF);                               \
-  Q_out.push(0x3F);                               \
-  Q_out.push(0x9B);                               \
-  Q_out.push(0x95);                               \
-  Q_out.push(0x27);                               \
-  Q_out.push(0x7E);
+// Module Identification response (0x94) is built at runtime in bridge.cpp (per-device MAC + CRC).
 
 struct SpaStatusData
 {
