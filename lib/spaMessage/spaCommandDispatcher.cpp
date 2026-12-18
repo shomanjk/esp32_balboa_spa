@@ -1112,12 +1112,17 @@ bool gatewayLocalHHMM(uint8_t &hour24, uint8_t &minute)
 }
 
 constexpr unsigned long kPanelClockAutoSyncBootDelayMs = 45000UL;
+// After the set-time command is queued, wait this long for a status frame showing the new panel
+// time. A queued command proves nothing: with no Clear To Send it never leaves the write queue (#61).
+constexpr unsigned long kPanelClockAutoSyncVerifyWindowMs = 60000UL;
+constexpr uint8_t kPanelClockAutoSyncMaxSends = 2;
 
 enum PanelClockAutoSyncPhase
 {
   kAutoSyncPending = 0,
   kAutoSyncWaitingDelay = 1,
   kAutoSyncDone = 2,
+  kAutoSyncVerifying = 3,
 };
 
 struct PanelClockAutoSyncBootRecord
@@ -1127,10 +1132,12 @@ struct PanelClockAutoSyncBootRecord
   int driftMin = -1;
   const char *reason = nullptr;
   bool commandAccepted = false;
+  uint8_t sends = 0;
 };
 
 PanelClockAutoSyncPhase autoSyncPhase = kAutoSyncPending;
 unsigned long autoSyncDelayStartMs = 0;
+unsigned long autoSyncVerifyStartMs = 0;
 PanelClockAutoSyncBootRecord autoSyncBootRecord;
 
 void autoSyncRecord(const char *action, int driftMin, const char *reason, bool commandAccepted)
@@ -1142,52 +1149,107 @@ void autoSyncRecord(const char *action, int driftMin, const char *reason, bool c
   autoSyncBootRecord.commandAccepted = commandAccepted;
 }
 
-void autoSyncAttempt()
+struct PanelClockDrift
 {
+  bool ok = false;
+  const char *failReason = nullptr;
+  int driftMin = -1;
+  uint8_t gatewayHour = 0;
+  uint8_t gatewayMinute = 0;
+  // ArduinoLog has no width/padding flags (%02d prints "2d"): pre-format HH:MM and log with %s.
+  char panelHHMM[6] = {0};
+  char gatewayHHMM[6] = {0};
+};
+
+PanelClockDrift readPanelClockDrift()
+{
+  PanelClockDrift d;
   uint8_t panelHour = 0;
   uint8_t panelMinute = 0;
   if (!parsePanelClockHHMM(spaStatusData.time, panelHour, panelMinute))
   {
-    autoSyncRecord("failed", -1, "panel_time_unavailable", false);
-    Log.notice(F("[Cmd ]: panel clock auto-sync skipped: panel time unavailable" CR));
-    return;
+    d.failReason = "panel_time_unavailable";
+    return d;
   }
-
-  uint8_t gatewayHour = 0;
-  uint8_t gatewayMinute = 0;
-  if (!gatewayLocalHHMM(gatewayHour, gatewayMinute))
+  if (!gatewayLocalHHMM(d.gatewayHour, d.gatewayMinute))
   {
-    autoSyncRecord("failed", -1, "gateway_clock_unavailable", false);
-    Log.notice(F("[Cmd ]: panel clock auto-sync skipped: gateway clock unavailable" CR));
-    return;
+    d.failReason = "gateway_clock_unavailable";
+    return d;
   }
+  d.driftMin = circularMinuteDrift(panelHour, panelMinute, d.gatewayHour, d.gatewayMinute);
+  snprintf(d.panelHHMM, sizeof(d.panelHHMM), "%02u:%02u", panelHour, panelMinute);
+  snprintf(d.gatewayHHMM, sizeof(d.gatewayHHMM), "%02u:%02u", d.gatewayHour, d.gatewayMinute);
+  d.ok = true;
+  return d;
+}
 
-  const int driftMin = circularMinuteDrift(panelHour, panelMinute, gatewayHour, gatewayMinute);
-  // ArduinoLog has no width/padding flags (%02d prints "2d"): pre-format HH:MM and log with %s.
-  char panelHHMM[6];
-  char gatewayHHMM[6];
-  snprintf(panelHHMM, sizeof(panelHHMM), "%02u:%02u", panelHour, panelMinute);
-  snprintf(gatewayHHMM, sizeof(gatewayHHMM), "%02u:%02u", gatewayHour, gatewayMinute);
-  if (driftMin <= AUTO_SYNC_PANEL_CLOCK_THRESHOLD_MIN)
-  {
-    autoSyncRecord("skipped", driftMin, "within_threshold", false);
-    Log.notice(F("[Cmd ]: panel clock auto-sync skipped: drift %d min (threshold %d); panel %s gateway %s" CR),
-               driftMin, AUTO_SYNC_PANEL_CLOCK_THRESHOLD_MIN, panelHHMM, gatewayHHMM);
-    return;
-  }
-
-  SpaCommandResult result = spaSetSpaPanelClockTime(gatewayHour, gatewayMinute, SPA_COMMAND_SOURCE_AUTO);
+/** Queue the set-time command; on success enter the verify phase. */
+void autoSyncSend(const PanelClockDrift &d)
+{
+  SpaCommandResult result = spaSetSpaPanelClockTime(d.gatewayHour, d.gatewayMinute, SPA_COMMAND_SOURCE_AUTO);
+  autoSyncBootRecord.sends++;
   if (result.accepted)
   {
-    autoSyncRecord("synced", driftMin, result.reason, true);
-    Log.notice(F("[Cmd ]: panel clock auto-sync sent: drift %d min; panel %s -> gateway %s" CR),
-               driftMin, panelHHMM, gatewayHHMM);
+    autoSyncRecord("queued", d.driftMin, result.reason, true);
+    autoSyncVerifyStartMs = millis();
+    autoSyncPhase = kAutoSyncVerifying;
+    Log.notice(F("[Cmd ]: panel clock auto-sync sent (attempt %u): drift %d min; panel %s -> gateway %s" CR),
+               static_cast<unsigned>(autoSyncBootRecord.sends), d.driftMin, d.panelHHMM, d.gatewayHHMM);
   }
   else
   {
-    autoSyncRecord("failed", driftMin, result.reason, false);
-    Log.notice(F("[Cmd ]: panel clock auto-sync failed: drift %d min; %s" CR), driftMin, result.reason);
+    autoSyncRecord("failed", d.driftMin, result.reason, false);
+    autoSyncPhase = kAutoSyncDone;
+    Log.notice(F("[Cmd ]: panel clock auto-sync failed: drift %d min; %s" CR), d.driftMin, result.reason);
   }
+}
+
+void autoSyncAttempt()
+{
+  const PanelClockDrift d = readPanelClockDrift();
+  if (!d.ok)
+  {
+    autoSyncRecord("failed", -1, d.failReason, false);
+    Log.notice(F("[Cmd ]: panel clock auto-sync skipped: %s" CR), d.failReason);
+    return;
+  }
+  if (d.driftMin <= AUTO_SYNC_PANEL_CLOCK_THRESHOLD_MIN)
+  {
+    autoSyncRecord("skipped", d.driftMin, "within_threshold", false);
+    Log.notice(F("[Cmd ]: panel clock auto-sync skipped: drift %d min (threshold %d); panel %s gateway %s" CR),
+               d.driftMin, AUTO_SYNC_PANEL_CLOCK_THRESHOLD_MIN, d.panelHHMM, d.gatewayHHMM);
+    return;
+  }
+  autoSyncSend(d);
+}
+
+/** Verify phase: confirm from live status that the panel clock moved; re-send once, then give up. */
+void autoSyncVerify()
+{
+  const PanelClockDrift d = readPanelClockDrift();
+  if (d.ok && d.driftMin <= AUTO_SYNC_PANEL_CLOCK_THRESHOLD_MIN)
+  {
+    // Keep the drift measured before the first send; it is what the sync corrected.
+    autoSyncRecord("synced", autoSyncBootRecord.driftMin, "confirmed_by_status", true);
+    autoSyncPhase = kAutoSyncDone;
+    Log.notice(F("[Cmd ]: panel clock auto-sync confirmed: panel %s, gateway %s" CR), d.panelHHMM, d.gatewayHHMM);
+    return;
+  }
+  if (millis() - autoSyncVerifyStartMs < kPanelClockAutoSyncVerifyWindowMs)
+  {
+    return;
+  }
+  if (d.ok && autoSyncBootRecord.sends < kPanelClockAutoSyncMaxSends)
+  {
+    Log.warning(F("[Cmd ]: panel clock auto-sync not confirmed after %us (panel %s, gateway %s); re-sending" CR),
+                static_cast<unsigned>(kPanelClockAutoSyncVerifyWindowMs / 1000UL), d.panelHHMM, d.gatewayHHMM);
+    autoSyncSend(d);
+    return;
+  }
+  autoSyncRecord("unconfirmed", autoSyncBootRecord.driftMin, d.ok ? "panel_time_unchanged" : d.failReason, true);
+  autoSyncPhase = kAutoSyncDone;
+  Log.warning(F("[Cmd ]: panel clock auto-sync unconfirmed after %u sends: panel time did not change" CR),
+              static_cast<unsigned>(autoSyncBootRecord.sends));
 }
 } // namespace
 
@@ -1201,6 +1263,12 @@ void spaPanelClockAutoSyncTick()
 
   if (WiFi.status() != WL_CONNECTED || getTime() <= 0 || !spaHasFreshStatus())
   {
+    return;
+  }
+
+  if (autoSyncPhase == kAutoSyncVerifying)
+  {
+    autoSyncVerify();
     return;
   }
 
@@ -1242,6 +1310,7 @@ void spaPanelClockAutoSyncAppendToJson(JsonObject root)
       lastBoot["reason"] = autoSyncBootRecord.reason;
     }
     lastBoot["commandAccepted"] = autoSyncBootRecord.commandAccepted;
+    lastBoot["sends"] = autoSyncBootRecord.sends;
   }
 #endif
 }
