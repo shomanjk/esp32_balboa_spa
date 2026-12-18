@@ -8,6 +8,18 @@ where version numbers are used.
 
 ## [Unreleased]
 
+## [2.31.3] - 2026-12-18
+
+### Fixed
+
+- **Spa data received before NTP sync is no longer ignored for 10 minutes** ([`lib/spaMessage/balboa.h`](lib/spaMessage/balboa.h), [`lib/spaMessage/spaMessage.cpp`](lib/spaMessage/spaMessage.cpp), [#65](https://github.com/shomanjk/esp32_balboa_spa/issues/65)): each dataset's `lastUpdate` came from the wall clock, which is 0 until NTP syncs, and 0 also meant "never received". When the spa answered the startup requests before the first sync (usual, since the UART and NTP start together), `/config` showed configuration, reminders and fault history as not received, expanded Home Assistant discovery was skipped, and filter writes failed with `filter_settings_not_ready` until the next retry 10 minutes later. Receipt and freshness now use a per-boot `millis()` stamp (`lastUpdateMs`), and readiness checks go through one `spaDataReceived()` helper. `lastUpdate` keeps the wall-clock time for display and MQTT. The bridge cache and the `/status` and `/config` ETags use the new stamp too.
+- **Retry pacing restarts on a warm reboot**: `lastRequestMs` survived OTA and panic reboots in RTC memory, so a request stamp from the previous boot could hold back the first requests after the reboot. Cached data still shows after a warm reboot and is now re-requested right away.
+- The new field changes the `RTC_NOINIT` layout, so the first boot after this OTA starts with an empty spa data cache and 24-hour temperature history.
+
+### Version bump
+
+- Firmware **`VERSION`** is **`2.31.3`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Patch bump: data freshness before NTP sync (#65). Not tagged.
+
 ## [2.31.1] - 2026-12-17
 
 ### Fixed

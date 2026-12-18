@@ -147,6 +147,25 @@ void spaMessageSetup()
     spaFaultLogData.faultMessage = spaFaultMessageForCode(spaFaultLogData.faultCode, spaFaultLogData.totEntry);
   }
 
+  // RTC_NOINIT data survives a warm reboot, but millis() restarts: drop the previous boot's
+  // millis() stamps so freshness and retry pacing start over (cached values stay readable via
+  // spaDataReceived() and are re-requested right away).
+  spaStatusData.lastUpdateMs = 0;
+  spaConfigurationData.lastUpdateMs = 0;
+  spaConfigurationData.lastRequestMs = 0;
+  spaInformationData.lastUpdateMs = 0;
+  spaInformationData.lastRequestMs = 0;
+  spaSettings0x04Data.lastUpdateMs = 0;
+  spaSettings0x04Data.lastRequestMs = 0;
+  spaFilterSettingsData.lastUpdateMs = 0;
+  spaFilterSettingsData.lastRequestMs = 0;
+  spaPreferencesData.lastUpdateMs = 0;
+  spaPreferencesData.lastRequestMs = 0;
+  wiFiModuleConfigurationData.lastUpdateMs = 0;
+  wiFiModuleConfigurationData.lastRequestMs = 0;
+  spaFaultLogData.lastUpdateMs = 0;
+  spaFaultLogData.lastRequestMs = 0;
+
   if (staleData(spaFilterSettingsData))
   {
     Log.verbose(F("[Mess]: Stale Filter Settings" CR));
@@ -255,7 +274,7 @@ static void spaFaultLogHistoryApplyLatest(u_int8_t *message, int length, uint8_t
                                           uint8_t daysAgo, uint8_t hour, uint8_t minutes)
 {
   spaFaultLogData.crc = message[message[1]];
-  spaFaultLogData.lastUpdate = getTime();
+  markDataReceived(spaFaultLogData);
   for (int i = 0; i < length && i < BALBOA_MESSAGE_SIZE; i++)
   {
     spaFaultLogData.rawData[i] = message[i];
@@ -513,7 +532,7 @@ Byte(s)	Name	Description/Values
 void parsePreferencesResponse(u_int8_t *message, int length)
 {
   spaPreferencesData.crc = message[message[1]];
-  spaPreferencesData.lastUpdate = getTime();
+  markDataReceived(spaPreferencesData);
   spaPreferencesData.rawDataLength = length;
   for (int i = 0; i < length && i < BALBOA_MESSAGE_SIZE; i++)
   {
@@ -560,7 +579,7 @@ Byte(s)	Name	Values
 void parseWiFiModuleConfigurationResponse(u_int8_t *message, int length)
 {
   wiFiModuleConfigurationData.crc = message[message[1]];
-  wiFiModuleConfigurationData.lastUpdate = getTime();
+  markDataReceived(wiFiModuleConfigurationData);
 
   u_int8_t *hexArray = message + 5;
 
@@ -597,7 +616,7 @@ Byte	Name	Values
 void parseConfigurationResponse(u_int8_t *message, int length)
 {
   spaConfigurationData.crc = message[message[1]];
-  spaConfigurationData.lastUpdate = getTime();
+  markDataReceived(spaConfigurationData);
 
   for (int i = 0; i < length && i < BALBOA_MESSAGE_SIZE; i++)
   {
@@ -660,7 +679,7 @@ void parseInformationResponse(u_int8_t *message, int length)
 {
 
   spaInformationData.crc = message[message[1]];
-  spaInformationData.lastUpdate = getTime();
+  markDataReceived(spaInformationData);
   for (int i = 0; i < length && i < BALBOA_MESSAGE_SIZE; i++)
   {
     spaInformationData.rawData[i] = message[i];
@@ -718,7 +737,7 @@ bool parseStatusMessage(u_int8_t *message, int length)
   {
     spaStatusData.rawData[0] = message[0];
     spaStatusData.crc = message[message[1]];
-    spaStatusData.lastUpdate = getTime();
+    markDataReceived(spaStatusData);
     for (int i = 0; i < length && i < BALBOA_MESSAGE_SIZE; i++)
     {
       spaStatusData.rawData[i] = message[i];
@@ -820,7 +839,7 @@ void parseFaultResponse(u_int8_t *message, int length)
 void parseFilterResponse(u_int8_t *message, int length)
 {
   spaFilterSettingsData.crc = message[message[1]];
-  spaFilterSettingsData.lastUpdate = getTime();
+  markDataReceived(spaFilterSettingsData);
   for (int i = 0; i < length && i < BALBOA_MESSAGE_SIZE; i++)
   {
     spaFilterSettingsData.rawData[i] = message[i];
@@ -852,7 +871,7 @@ void parseFilterResponse(u_int8_t *message, int length)
 void parseSettings0x04Response(u_int8_t *message, int length)
 {
   spaSettings0x04Data.crc = message[message[1]];
-  spaSettings0x04Data.lastUpdate = getTime();
+  markDataReceived(spaSettings0x04Data);
   for (int i = 0; i < length && i < BALBOA_MESSAGE_SIZE; i++)
   {
     spaSettings0x04Data.rawData[i] = message[i];

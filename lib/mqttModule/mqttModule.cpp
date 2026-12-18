@@ -168,7 +168,7 @@ void reconnect()
       // The filter schedule is only published when the controller answers a filter request, and that
       // request is skipped while the RTC cache is fresh (soft restart, broker/HA restart). Republish
       // the cached schedule so its state topics exist after every MQTT connect.
-      if (spaFilterSettingsData.lastUpdate != 0 && spaFilterSettingsData.rawDataLength != 0)
+      if (spaDataReceived(spaFilterSettingsData) && spaFilterSettingsData.rawDataLength != 0)
       {
         publishSpaFilterSettingsData();
       }

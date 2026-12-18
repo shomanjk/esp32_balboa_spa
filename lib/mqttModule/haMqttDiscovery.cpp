@@ -546,7 +546,7 @@ namespace
   uint32_t computeDesiredEquipmentMask()
   {
     uint32_t d = 0;
-    if (spaConfigurationData.lastUpdate != 0)
+    if (spaDataReceived(spaConfigurationData))
     {
       if (spaConfigurationData.pump1 != 0)
         d |= HA_PUMP1;
@@ -571,7 +571,7 @@ namespace
       if (spaConfigurationData.mister != 0)
         d |= HA_MISTER;
     }
-    if (spaInformationData.lastUpdate != 0)
+    if (spaDataReceived(spaInformationData))
     {
       d |= HA_MODEL;
       d |= HA_SOFTWARE;
@@ -825,7 +825,7 @@ namespace
   {
     // Equipment entities follow the pack's configuration frame. Until it has arrived (e.g. an information-only
     // pass at boot), publish what is known but retract nothing, so real equipment does not drop out of HA.
-    const bool configKnown = spaConfigurationData.lastUpdate != 0;
+    const bool configKnown = spaDataReceived(spaConfigurationData);
     retractWritableOverlapConfigs();
     publishClimate(macSlugStr);
     if (desired & HA_LIGHT1)
@@ -897,7 +897,7 @@ void publishHomeAssistantDiscoveryExpanded()
 
   // During early boot or after reconnect churn, configuration/info may not be populated yet.
   // Avoid retracting optional retained entities until we have authoritative equipment metadata.
-  if (spaConfigurationData.lastUpdate == 0 && spaInformationData.lastUpdate == 0)
+  if (!spaDataReceived(spaConfigurationData) && !spaDataReceived(spaInformationData))
   {
     Log.verbose(F("[HA discovery]: skip expanded publish/retract until config/info is available" CR));
     return;
@@ -909,7 +909,7 @@ void publishHomeAssistantDiscoveryExpanded()
   uint32_t retract = ALL_EQUIPMENT_BITS & ~desired;
   /* Information-only pass (configuration frame not seen yet): only the information-derived slots are known, so
    * leave pump / light / blower / mister / circ discovery alone until the configuration frame arrives. */
-  if (spaConfigurationData.lastUpdate == 0)
+  if (!spaDataReceived(spaConfigurationData))
     retract &= (HA_MODEL | HA_SOFTWARE);
 
   for (uint32_t b = HA_PUMP1; b <= HA_SOFTWARE; b <<= 1)
