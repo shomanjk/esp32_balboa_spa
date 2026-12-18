@@ -211,7 +211,7 @@ To keep protocol risk low, command-write implementation is intentionally staged:
 - `Spa/<gateway>/cmd/button/<code>` ->
   - non-pump: `on`, `off`, `toggle`
   - pumps: `Off`, `Low`, `High` (single-speed pumps accept `Off`/`Low`)
-- Result telemetry: `Spa/<gateway>/cmd/result` JSON (`target`, `value`, `accepted`, `reason`)
+- Result telemetry: `Spa/<gateway>/cmd/result` JSON (`target`, `value`, `accepted`, `reason`). `value` echoes the first 64 bytes of the command payload; longer payloads add `"truncated": true`. Messages on `cmd/result` itself are never treated as commands.
 
 All command frame semantics should be validated against the ccutrer protocol reference before enabling each command family:
 - [ccutrer/balboa_worldwide_app `doc/protocol.md`](https://github.com/ccutrer/balboa_worldwide_app/blob/main/doc/protocol.md)

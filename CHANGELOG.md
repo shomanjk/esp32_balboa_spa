@@ -8,6 +8,17 @@ where version numbers are used.
 
 ## [Unreleased]
 
+## [2.31.1] - 2026-12-17
+
+### Fixed
+
+- **MQTT `cmd/result` no longer comes back as a command** ([`lib/mqttModule/mqttModule.cpp`](lib/mqttModule/mqttModule.cpp), [#60](https://github.com/shomanjk/esp32_balboa_spa/issues/60)): the gateway subscribes to `Spa/<gateway>/cmd/#`, so the broker delivered every `cmd/result` back to it. It then published a second result, `"target":"result"` with `"reason":"unsupported_command"`, which overwrote the real one. Home Assistant's last-command-result sensor showed `unsupported_command` almost all the time. Messages on `cmd/result` are now ignored.
+- **Long MQTT commands get a result again**: `cmd/result` copied the whole command payload into `value` and was dropped when it passed 256 bytes, which a `cmd/filter` JSON for both filters does. `value` now holds the first 64 bytes, with `"truncated": true` when it was cut, and a result that still does not fit logs a warning instead of disappearing silently.
+
+### Version bump
+
+- Firmware **`VERSION`** is **`2.31.1`** ([`src/main.h`](src/main.h)); **`ANALYTICS_VERSION`** aligned ([`lib/Analytics/Analytics.h`](lib/Analytics/Analytics.h)). Patch bump: MQTT `cmd/result` echo and long-command result fixes. Not tagged.
+
 ## [2.31.0] - 2026-12-11
 
 ### Added
